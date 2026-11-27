@@ -1,15 +1,5 @@
 import { useState, useEffect, useRef, useTransition, useCallback } from "react";
 import { useNavigate, useSearch } from "@tanstack/react-router";
-import { AppIcon as FontAwesomeIcon } from "@/shared/components/ui/Icon";
-import { UserAvatar } from "@/shared/components/ui/UserAvatar";
-import { CaretUp as faCaretUp, CaretDown as faCaretDown, Chat as faComment } from "@phosphor-icons/react";
-import {
-    Check,
-    Plus,
-    UserCheck,
-    UserPlus,
-    Clock,
-} from "@phosphor-icons/react";
 import { useTranslation } from "@/shared/hooks/useTranslate";
 import { useHotkeys } from "@/shared/hooks/useHotkeys";
 import { usePostsStore } from "@/features/post";
@@ -17,7 +7,6 @@ import { useCommunitiesStore } from "@/features/community";
 import { useGameStore } from "@/features/game";
 import { useAuthStore } from "@/features/auth";
 import { fetchSearchResults } from "../api/searchApi";
-import { DEFAULT_GAME_LOGO } from "@/shared/constants/images";
 import {
     type SearchTabCategory,
     type SearchResponse,
@@ -29,8 +18,11 @@ import {
     useCancelFriendRequestMutation,
     useUnfriendMutation,
 } from "@/shared/api/useQueries";
-import { formatCompactNumber } from "@/features/community/constants";
 import { Pagination } from "@/shared/components/ui/Pagination";
+import { SearchGamesSection } from "./results/SearchGamesSection";
+import { SearchCommunitiesSection } from "./results/SearchCommunitiesSection";
+import { SearchUsersSection } from "./results/SearchUsersSection";
+import { SearchPostsSection } from "./results/SearchPostsSection";
 
 const PAGE_SIZE = 10;
 
@@ -333,381 +325,59 @@ export const SearchResultsPage = () => {
                     </div>
                 ) : (
                     <div className="flex flex-col gap-10">
-                        {/* 🎮 GAMES SECTION */}
-                        {(activeTab === "all" || activeTab === "games") && resGames.length > 0 && (
-                            <div className="flex flex-col gap-2.5">
-                                <div className="flex items-baseline justify-between">
-                                    <h2 className="text-xs font-semibold uppercase tracking-wider text-text-muted">
-                                        {t("search.gamesTitle", { defaultValue: "Game" })}
-                                    </h2>
-                                    {activeTab === "all" && categoryCounts.totalGames > 5 && (
-                                        <button
-                                            type="button"
-                                            onClick={() => handleTabChange("games")}
-                                            className="text-xs text-text-muted hover:text-text transition-colors cursor-pointer"
-                                        >
-                                            {t("search.viewAllWithCount", {
-                                                count: categoryCounts.totalGames,
-                                                defaultValue: `Xem tất cả (${categoryCounts.totalGames})`,
-                                            })}
-                                        </button>
-                                    )}
-                                </div>
-
-                                <div className="flex flex-col gap-1.5">
-                                    {resGames.map((game) => {
-                                        const isFollowed = followedSlugs.includes(game.slug);
-                                        return (
-                                            <div
-                                                key={game.id}
-                                                onClick={() => navigate({ to: `/game/${game.slug}` })}
-                                                className="group flex items-center justify-between p-2.5 rounded-xl bg-surface hover:bg-surface-hover transition-colors cursor-pointer"
-                                            >
-                                                <div className="flex items-center gap-3 min-w-0">
-                                                    <div className="w-14 h-9 sm:w-16 sm:h-10 rounded-lg overflow-hidden shrink-0 bg-surface-inner">
-                                                        <img
-                                                            src={game.headerImage || game.bannerUrl || game.capsuleImage || game.logoUrl || DEFAULT_GAME_LOGO}
-                                                            alt={game.name}
-                                                            referrerPolicy="no-referrer"
-                                                            className="w-full h-full object-cover group-hover:scale-102 transition-transform duration-200"
-                                                            loading="lazy"
-                                                            onError={(e) => {
-                                                                e.currentTarget.onerror = null;
-                                                                e.currentTarget.src = DEFAULT_GAME_LOGO;
-                                                            }}
-                                                        />
-                                                    </div>
-                                                    <div className="flex flex-col min-w-0">
-                                                        <h3 className="text-xs sm:text-sm font-semibold text-text truncate">
-                                                            {game.name}
-                                                        </h3>
-                                                        <div className="flex items-center gap-2 text-[11px] text-text-faint truncate">
-                                                            {(game.genres?.length || game.genre?.length) ? (
-                                                                <span>{(game.genres || game.genre || []).slice(0, 2).join(", ")}</span>
-                                                            ) : null}
-                                                            {game.releaseDate && (
-                                                                <>
-                                                                    {(game.genres?.length || game.genre?.length) ? <span>·</span> : null}
-                                                                    <span>{game.releaseDate}</span>
-                                                                </>
-                                                            )}
-                                                            {game.developer && (
-                                                                <>
-                                                                    <span className="hidden sm:inline">·</span>
-                                                                    <span className="hidden sm:inline truncate">{game.developer}</span>
-                                                                </>
-                                                            )}
-                                                        </div>
-                                                    </div>
-                                                </div>
-
-                                                <button
-                                                    type="button"
-                                                    onClick={(e) => {
-                                                        e.stopPropagation();
-                                                        toggleFollowGame(game.slug);
-                                                    }}
-                                                    className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer ${
-                                                        isFollowed
-                                                            ? "bg-surface-inner text-text-muted hover:text-rose-400"
-                                                            : "bg-surface-inner hover:bg-surface-hover text-text"
-                                                    }`}
-                                                >
-                                                    {isFollowed ? <Check className="w-3 h-3" /> : <Plus className="w-3 h-3" />}
-                                                    <span className="hidden sm:inline">
-                                                        {isFollowed ? t("game.followed", { defaultValue: "Đã theo dõi" }) : t("game.follow", { defaultValue: "Theo dõi" })}
-                                                    </span>
-                                                </button>
-                                            </div>
-                                        );
-                                    })}
-                                </div>
-                            </div>
+                        {(activeTab === "all" || activeTab === "games") && (
+                            <SearchGamesSection
+                                games={resGames}
+                                followedSlugs={followedSlugs}
+                                showViewAll={activeTab === "all" && categoryCounts.totalGames > 5}
+                                totalGames={categoryCounts.totalGames}
+                                onViewAll={() => handleTabChange("games")}
+                                onOpenGame={(slug) => navigate({ to: `/game/${slug}` })}
+                                onToggleFollow={toggleFollowGame}
+                                t={t}
+                            />
                         )}
 
-                        {/* 👥 COMMUNITIES SECTION */}
-                        {(activeTab === "all" || activeTab === "communities") && resCommunities.length > 0 && (
-                            <div className="flex flex-col gap-2.5">
-                                <div className="flex items-baseline justify-between">
-                                    <h2 className="text-xs font-semibold uppercase tracking-wider text-text-muted">
-                                        {t("search.communitiesTitle", { defaultValue: "Cộng đồng" })}
-                                    </h2>
-                                    {activeTab === "all" && categoryCounts.totalCommunities > 4 && (
-                                        <button
-                                            type="button"
-                                            onClick={() => handleTabChange("communities")}
-                                            className="text-xs text-text-muted hover:text-text transition-colors cursor-pointer"
-                                        >
-                                            {t("search.viewAllWithCount", {
-                                                count: categoryCounts.totalCommunities,
-                                                defaultValue: `Xem tất cả (${categoryCounts.totalCommunities})`,
-                                            })}
-                                        </button>
-                                    )}
-                                </div>
-
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                                    {resCommunities.map((comm) => (
-                                        <div
-                                            key={comm.id}
-                                            onClick={() => navigate({ to: "/community/$communityId", params: { communityId: String(comm.id) } })}
-                                            className="group flex items-center justify-between p-3 rounded-xl bg-surface hover:bg-surface-hover transition-colors cursor-pointer"
-                                        >
-                                            <div className="flex items-center gap-3 min-w-0">
-                                                <div className="w-10 h-10 rounded-xl overflow-hidden shrink-0 bg-surface-inner">
-                                                    <img
-                                                        src={comm.avatarUrl || comm.logo || comm.backdrop || comm.bannerUrl}
-                                                        alt={comm.name}
-                                                        referrerPolicy="no-referrer"
-                                                        className="w-full h-full object-cover group-hover:scale-102 transition-transform"
-                                                        loading="lazy"
-                                                        onError={(e) => {
-                                                            const fallback = comm.backdrop || comm.bannerUrl;
-                                                            if (fallback && e.currentTarget.src !== fallback) {
-                                                                e.currentTarget.src = fallback;
-                                                            }
-                                                        }}
-                                                    />
-                                                </div>
-                                                <div className="flex flex-col min-w-0">
-                                                    <h3 className="text-xs sm:text-sm font-semibold text-text truncate">
-                                                        {comm.name}
-                                                    </h3>
-                                                    <div className="flex items-center gap-1.5 text-[11px] text-text-faint truncate">
-                                                        <span>
-                                                            {t("search.members", {
-                                                                count: formatCompactNumber(comm.membersCount ?? comm.members),
-                                                                defaultValue: `${formatCompactNumber(comm.membersCount ?? comm.members)} thành viên`,
-                                                            })}
-                                                        </span>
-                                                        {comm.category && <span>·</span>}
-                                                        {comm.category && <span>{comm.category}</span>}
-                                                    </div>
-                                                </div>
-                                            </div>
-
-                                            <button
-                                                type="button"
-                                                onClick={(e) => {
-                                                    e.stopPropagation();
-                                                    if (!requireVerifiedEmail("tham gia cộng đồng")) return;
-                                                    toggleJoinCommunity(comm.id);
-                                                }}
-                                                className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer ${
-                                                    comm.joined
-                                                        ? "bg-surface-inner text-text-muted hover:text-rose-400"
-                                                        : "bg-surface-inner hover:bg-surface-hover text-text"
-                                                }`}
-                                            >
-                                                {comm.joined ? <Check className="w-3 h-3" /> : <Plus className="w-3 h-3" />}
-                                                <span className="hidden sm:inline">
-                                                    {comm.joined ? t("community.joinedButton", { defaultValue: "Đã tham gia" }) : t("community.join", { defaultValue: "Tham gia" })}
-                                                </span>
-                                            </button>
-                                        </div>
-                                    ))}
-                                </div>
-                            </div>
+                        {(activeTab === "all" || activeTab === "communities") && (
+                            <SearchCommunitiesSection
+                                communities={resCommunities}
+                                showViewAll={activeTab === "all" && categoryCounts.totalCommunities > 4}
+                                totalCommunities={categoryCounts.totalCommunities}
+                                onViewAll={() => handleTabChange("communities")}
+                                onOpenCommunity={(communityId) =>
+                                    navigate({ to: "/community/$communityId", params: { communityId } })
+                                }
+                                onToggleJoin={(id) => {
+                                    if (!requireVerifiedEmail("tham gia cộng đồng")) return;
+                                    toggleJoinCommunity(id);
+                                }}
+                                t={t}
+                            />
                         )}
 
-                        {/* 👤 USERS SECTION */}
-                        {(activeTab === "all" || activeTab === "users") && resUsers.length > 0 && (
-                            <div className="flex flex-col gap-2.5">
-                                <div className="flex items-baseline justify-between">
-                                    <h2 className="text-xs font-semibold uppercase tracking-wider text-text-muted">
-                                        {t("search.usersTitle", { defaultValue: "Người dùng" })}
-                                    </h2>
-                                    {activeTab === "all" && categoryCounts.totalUsers > 4 && (
-                                        <button
-                                            type="button"
-                                            onClick={() => handleTabChange("users")}
-                                            className="text-xs text-text-muted hover:text-text transition-colors cursor-pointer"
-                                        >
-                                            {t("search.viewAllWithCount", {
-                                                count: categoryCounts.totalUsers,
-                                                defaultValue: `Xem tất cả (${categoryCounts.totalUsers})`,
-                                            })}
-                                        </button>
-                                    )}
-                                </div>
-
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                                    {resUsers.map((user) => {
-                                        const profileParam = user.username ? user.username.replace(/^@/, '') : user.id;
-                                        return (
-                                            <div
-                                                key={user.id}
-                                                onClick={() => navigate({ to: "/profile/$userId", params: { userId: profileParam } })}
-                                                className="group flex items-center justify-between p-3 rounded-xl bg-surface hover:bg-surface-hover transition-colors cursor-pointer"
-                                            >
-                                                <div className="flex items-center gap-3 min-w-0">
-                                                    <div className="relative w-10 h-10 shrink-0">
-                                                        <UserAvatar
-                                                            src={user.avatarUrl || user.avatar}
-                                                            name={user.name || user.username}
-                                                            className="w-10 h-10"
-                                                            textClassName="text-sm"
-                                                        />
-                                                        {user.isOnline && (
-                                                            <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-surface" />
-                                                        )}
-                                                    </div>
-                                                    <div className="flex flex-col min-w-0">
-                                                        <div className="flex items-center gap-1.5">
-                                                            <h3 className="text-xs sm:text-sm font-semibold text-text truncate">
-                                                                {user.name}
-                                                            </h3>
-                                                            {user.badge && (
-                                                                <span className="px-1.5 py-0.2 rounded text-[10px] text-text-faint bg-surface-inner">
-                                                                    {user.badge}
-                                                                </span>
-                                                            )}
-                                                        </div>
-                                                        <div className="flex items-center gap-1.5 text-[11px] text-text-faint truncate">
-                                                            <span>{user.username}</span>
-                                                            {user.favoriteGame && (
-                                                                <>
-                                                                    <span>·</span>
-                                                                    <span className="truncate">{user.favoriteGame}</span>
-                                                                </>
-                                                            )}
-                                                        </div>
-                                                    </div>
-                                                </div>
-
-                                                <button
-                                                    type="button"
-                                                    onClick={(e) => {
-                                                        e.stopPropagation();
-                                                        toggleFriendStatus(user);
-                                                    }}
-                                                    className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer ${
-                                                        user.isFriend
-                                                            ? "bg-surface-inner text-text-muted hover:text-rose-400"
-                                                            : user.isPending
-                                                            ? "bg-surface-inner text-amber-400/90"
-                                                            : "bg-surface-inner hover:bg-surface-hover text-text"
-                                                    }`}
-                                                >
-                                                    {user.isFriend ? (
-                                                        <UserCheck className="w-3 h-3" />
-                                                    ) : user.isPending ? (
-                                                        <Clock className="w-3 h-3" />
-                                                    ) : (
-                                                        <UserPlus className="w-3 h-3" />
-                                                    )}
-                                                    <span className="hidden sm:inline">
-                                                        {user.isFriend
-                                                            ? t("search.friend", { defaultValue: "Bạn bè" })
-                                                            : user.isPending
-                                                            ? t("search.pendingRequest", { defaultValue: "Đã gửi" })
-                                                            : t("search.addFriend", { defaultValue: "Kết bạn" })}
-                                                    </span>
-                                                </button>
-                                            </div>
-                                        );
-                                    })}
-                                </div>
-                            </div>
+                        {(activeTab === "all" || activeTab === "users") && (
+                            <SearchUsersSection
+                                users={resUsers}
+                                showViewAll={activeTab === "all" && categoryCounts.totalUsers > 4}
+                                totalUsers={categoryCounts.totalUsers}
+                                onViewAll={() => handleTabChange("users")}
+                                onOpenProfile={(profileParam) =>
+                                    navigate({ to: "/profile/$userId", params: { userId: profileParam } })
+                                }
+                                onToggleFriend={toggleFriendStatus}
+                                t={t}
+                            />
                         )}
 
-                        {/* 📝 POSTS SECTION */}
-                        {(activeTab === "all" || activeTab === "posts") && resPosts.length > 0 && (
-                            <div className="flex flex-col gap-2.5">
-                                <div className="flex items-baseline justify-between">
-                                    <h2 className="text-xs font-semibold uppercase tracking-wider text-text-muted">
-                                        {t("search.postsTitle", { defaultValue: "Bài viết" })}
-                                    </h2>
-                                    {activeTab === "all" && categoryCounts.totalPosts > 3 && (
-                                        <button
-                                            type="button"
-                                            onClick={() => handleTabChange("posts")}
-                                            className="text-xs text-text-muted hover:text-text transition-colors cursor-pointer"
-                                        >
-                                            {t("search.viewAllWithCount", {
-                                                count: categoryCounts.totalPosts,
-                                                defaultValue: `Xem tất cả (${categoryCounts.totalPosts})`,
-                                            })}
-                                        </button>
-                                    )}
-                                </div>
-
-                                <div className="flex flex-col gap-2">
-                                    {resPosts.map((post) => {
-                                        const authorName = typeof post.author === 'string' ? post.author : (post.author?.name || 'Vô danh');
-                                        const authorAvatar = typeof post.author === 'object' ? (post.author?.avatarUrl || post.author?.avatar) : post.authorAvatar;
-                                        const score = (post.upvotes ?? post.likes ?? 0) - (post.downvotes ?? 0);
-                                        const commentsCount = post.commentsCount ?? post.comments ?? 0;
-
-                                        return (
-                                            <div
-                                                key={post.id}
-                                                onClick={() => navigate({ to: `/post/${post.id}` })}
-                                                className="group flex flex-col p-4 rounded-xl bg-surface hover:bg-surface-hover transition-colors cursor-pointer gap-2"
-                                            >
-                                                <div className="flex items-center justify-between text-xs">
-                                                    <div className="flex items-center gap-2">
-                                                        <UserAvatar
-                                                            src={authorAvatar}
-                                                            name={authorName}
-                                                            className="w-6 h-6"
-                                                            textClassName="text-[10px]"
-                                                        />
-                                                        <span className="font-semibold text-text truncate">
-                                                            {authorName}
-                                                        </span>
-                                                        {post.community && (
-                                                            <>
-                                                                <span className="text-text-faint">{t("search.inCommunity", { defaultValue: "trong" })}</span>
-                                                                <span className="text-text-muted truncate">
-                                                                    {post.community.name}
-                                                                </span>
-                                                            </>
-                                                        )}
-                                                    </div>
-                                                    <span className="text-[11px] text-text-faint">{post.timeAgo}</span>
-                                                </div>
-
-                                                {post.title && (
-                                                    <h3 className="text-sm font-semibold text-text line-clamp-1">
-                                                        {post.title}
-                                                    </h3>
-                                                )}
-
-                                                <p className="text-xs text-text-muted line-clamp-2 leading-relaxed">
-                                                    {post.content}
-                                                </p>
-
-                                                <div className="flex items-center justify-between text-xs text-text-faint pt-1">
-                                                    <div className="flex items-center gap-3">
-                                                        <div className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-surface-inner text-text-muted">
-                                                            <FontAwesomeIcon icon={faCaretUp} className="text-xs" />
-                                                            <span className="text-[11px] font-semibold text-text min-w-[1rem] text-center">
-                                                                {score}
-                                                            </span>
-                                                            <FontAwesomeIcon icon={faCaretDown} className="text-xs" />
-                                                        </div>
-                                                        <span className="flex items-center gap-1.5 text-text-muted">
-                                                            <FontAwesomeIcon icon={faComment} className="text-xs" />
-                                                            <span>{commentsCount}</span>
-                                                        </span>
-                                                    </div>
-
-                                                    {post.hashtags && post.hashtags.length > 0 && (
-                                                        <div className="flex items-center gap-2">
-                                                            {post.hashtags.slice(0, 3).map((h) => (
-                                                                <span key={h} className="text-[11px] font-mono text-text-faint">
-                                                                    {h}
-                                                                </span>
-                                                            ))}
-                                                        </div>
-                                                    )}
-                                                </div>
-                                            </div>
-                                        );
-                                    })}
-                                </div>
-                            </div>
+                        {(activeTab === "all" || activeTab === "posts") && (
+                            <SearchPostsSection
+                                posts={resPosts}
+                                showViewAll={activeTab === "all" && categoryCounts.totalPosts > 3}
+                                totalPosts={categoryCounts.totalPosts}
+                                onViewAll={() => handleTabChange("posts")}
+                                onOpenPost={(postId) => navigate({ to: `/post/${postId}` })}
+                                t={t}
+                            />
                         )}
 
                         {/* Pagination Bar (Only for specific category tabs) */}

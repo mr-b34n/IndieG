@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { useTranslation } from "@/shared/hooks/useTranslate";
 import { useHotkeys } from "@/shared/hooks/useHotkeys";
 import { useAuthStore } from "@/features/auth";
@@ -15,9 +15,10 @@ import {
     DEFAULT_COVER,
     COMMUNITY_REPUTATIONS, RECENT_ACTIVITIES, getBadgeCatalogue,
 } from "../constants";
-import { DEFAULT_GAME_LOGO } from "@/shared/constants/images";
-import type { FriendEntry, FriendRequest, ProfileTab, ProfileIdentity, GuestbookComment, LibraryGame } from "../types";
+import type { ProfileTab, ProfileIdentity } from "../types";
 import { useProfileIdentity } from "../hooks/useProfileIdentity";
+import { useProfileFriendships } from "../hooks/useProfileFriendships";
+import { useProfileGuestbookAndLibrary } from "../hooks/useProfileGuestbookAndLibrary";
 import { OverviewTab } from "./tabs/OverviewTab";
 import { GamesTab } from "./tabs/GamesTab";
 import { CommunitiesTab } from "./tabs/CommunitiesTab";
@@ -32,22 +33,6 @@ import {
     useMyProfileQuery,
     useUserProfileQuery,
     useUpdateProfileMutation,
-    useGuestbookCommentsQuery,
-    useCreateGuestbookCommentMutation,
-    useDeleteGuestbookCommentMutation,
-    useLibraryGamesQuery,
-    useCreateLibraryGameMutation,
-    useDeleteLibraryGameMutation,
-    useFriendsQuery,
-    useIncomingFriendRequestsQuery,
-    useOutgoingFriendRequestsQuery,
-    useBlockedUsersQuery,
-    useSendFriendRequestMutation,
-    useAcceptFriendRequestMutation,
-    useCancelFriendRequestMutation,
-    useUnfriendMutation,
-    useBlockUserMutation,
-    useUnblockUserMutation,
     usePostsQuery,
     useCommunitiesQuery,
 } from "@/shared/api/useQueries";
@@ -55,7 +40,6 @@ import type { UpdateProfileDto, CommunityDto } from "@/shared/api/types";
 import { extractPostList, extractCommunityList, extractUserProfile, mapPostDtoToPostData } from "@/shared/api";
 import type { PostData } from "@/features/post";
 import { uploadImageToR2 } from "@/shared/services/upload-service";
-import { extractFriendEntry, extractFriendRequest } from "../utils";
 
 function dataUrlToFile(dataUrl: string, filename: string): File {
     const arr = dataUrl.split(",");
@@ -514,364 +498,6 @@ export const UserProfile = ({ userId }: UserProfileProps) => {
         return extractCommunityList(remoteCommunitiesData);
     }, [remoteCommunitiesData]);
 
-    // Real Friendships API Queries (Lazy loaded for own profile when friends tab is active)
-    const shouldFetchFriends = Boolean(user) && (!isOwnProfile || activeTab === "friends");
-    const { data: rawFriends = [], isLoading: isFriendsLoading } = useFriendsQuery(shouldFetchFriends);
-    const { data: rawIncomingRequests = [], isLoading: isIncomingLoading } = useIncomingFriendRequestsQuery(shouldFetchFriends);
-    const { data: rawOutgoingRequests = [], isLoading: isOutgoingLoading } = useOutgoingFriendRequestsQuery(shouldFetchFriends);
-    const { data: rawBlockedUsers = [], isLoading: isBlockedLoading } = useBlockedUsersQuery(shouldFetchFriends);
-
-    // Friendships Mutations
-    const sendFriendRequestMutation = useSendFriendRequestMutation();
-    const acceptFriendRequestMutation = useAcceptFriendRequestMutation();
-    const cancelFriendRequestMutation = useCancelFriendRequestMutation();
-    const unfriendMutation = useUnfriendMutation();
-    const blockUserMutation = useBlockUserMutation();
-    const unblockUserMutation = useUnblockUserMutation();
-
-    const currentUserId = user?.id;
-
-    const friendsList = useMemo<FriendEntry[]>(() => {
-        if (!Array.isArray(rawFriends)) return [];
-        return rawFriends
-            .map((item) => extractFriendEntry(item, currentUserId))
-            .filter((f): f is FriendEntry => f !== null);
-    }, [rawFriends, currentUserId]);
-
-    const friendRequestsList = useMemo<FriendRequest[]>(() => {
-        const raw = Array.isArray(rawIncomingRequests)
-            ? rawIncomingRequests
-            : (rawIncomingRequests && typeof rawIncomingRequests === "object")
-            ? ((rawIncomingRequests as unknown as { items?: unknown[]; data?: unknown[]; requests?: unknown[] }).items ||
-               (rawIncomingRequests as unknown as { items?: unknown[]; data?: unknown[]; requests?: unknown[] }).data ||
-               (rawIncomingRequests as unknown as { items?: unknown[]; data?: unknown[]; requests?: unknown[] }).requests || [])
-            : [];
-        return raw
-            .map((item) => extractFriendRequest(item))
-            .filter((r): r is FriendRequest => r !== null);
-    }, [rawIncomingRequests]);
-
-    const outgoingRequestsList = useMemo<FriendRequest[]>(() => {
-        const raw = Array.isArray(rawOutgoingRequests)
-            ? rawOutgoingRequests
-            : (rawOutgoingRequests && typeof rawOutgoingRequests === "object")
-            ? ((rawOutgoingRequests as unknown as { items?: unknown[]; data?: unknown[]; requests?: unknown[] }).items ||
-               (rawOutgoingRequests as unknown as { items?: unknown[]; data?: unknown[]; requests?: unknown[] }).data ||
-               (rawOutgoingRequests as unknown as { items?: unknown[]; data?: unknown[]; requests?: unknown[] }).requests || [])
-            : [];
-        return raw
-            .map((item) => extractFriendRequest(item))
-            .filter((r): r is FriendRequest => r !== null);
-    }, [rawOutgoingRequests]);
-
-    const blockedUsersList = useMemo<FriendEntry[]>(() => {
-        if (!Array.isArray(rawBlockedUsers)) return [];
-        return rawBlockedUsers
-            .map((item) => extractFriendEntry(item, currentUserId))
-            .filter((b): b is FriendEntry => b !== null);
-    }, [rawBlockedUsers, currentUserId]);
-
-    const rawTargetUserId = isOwnProfile
-        ? (myProfileData?.id || user?.id)
-        : (otherUserProfileData?.id || remoteProfile?.id);
-    const targetUserId = (rawTargetUserId && isUuid(rawTargetUserId)) ? rawTargetUserId : "";
-    const targetUserHandle = identity.handle?.replace(/^@/, "").toLowerCase() || "";
-    const targetUserName = identity.name.toLowerCase();
-
-    // Check relationship with target profile
-    const currentFriendEntry = useMemo(() => {
-        if (isOwnProfile) return null;
-        return friendsList.find((f) => {
-            if (targetUserId && (f.userId === targetUserId || f.id === targetUserId)) return true;
-            if (f.handle && targetUserHandle && f.handle.replace(/^@/, "").toLowerCase() === targetUserHandle) return true;
-            if (f.name && f.name.toLowerCase() === targetUserName) return true;
-            return false;
-        }) || null;
-    }, [isOwnProfile, friendsList, targetUserId, targetUserHandle, targetUserName]);
-
-    const outgoingRequestEntry = useMemo(() => {
-        if (isOwnProfile) return null;
-        return outgoingRequestsList.find((r) => {
-            if (targetUserId && (r.userId === targetUserId || r.addresseeId === targetUserId || r.id === targetUserId)) return true;
-            if (r.handle && targetUserHandle && r.handle.replace(/^@/, "").toLowerCase() === targetUserHandle) return true;
-            if (r.username && targetUserHandle && r.username.toLowerCase() === targetUserHandle) return true;
-            if (r.name && r.name.toLowerCase() === targetUserName) return true;
-            return false;
-        }) || null;
-    }, [isOwnProfile, outgoingRequestsList, targetUserId, targetUserHandle, targetUserName]);
-
-    const incomingRequestEntry = useMemo(() => {
-        if (isOwnProfile) return null;
-        return friendRequestsList.find((r) => {
-            if (targetUserId && (r.userId === targetUserId || r.requesterId === targetUserId || r.id === targetUserId)) return true;
-            if (r.handle && targetUserHandle && r.handle.replace(/^@/, "").toLowerCase() === targetUserHandle) return true;
-            if (r.username && targetUserHandle && r.username.toLowerCase() === targetUserHandle) return true;
-            if (r.name && r.name.toLowerCase() === targetUserName) return true;
-            return false;
-        }) || null;
-    }, [isOwnProfile, friendRequestsList, targetUserId, targetUserHandle, targetUserName]);
-
-    const blockedEntry = useMemo(() => {
-        if (isOwnProfile) return null;
-        return blockedUsersList.find((b) => {
-            if (targetUserId && (b.userId === targetUserId || b.id === targetUserId)) return true;
-            if (b.handle && targetUserHandle && b.handle.replace(/^@/, "").toLowerCase() === targetUserHandle) return true;
-            if (b.name && b.name.toLowerCase() === targetUserName) return true;
-            return false;
-        }) || null;
-    }, [isOwnProfile, blockedUsersList, targetUserId, targetUserHandle, targetUserName]);
-
-    const [localPendingSent, setLocalPendingSent] = useState(false);
-
-    const isFriend = !!currentFriendEntry;
-    const isPendingOutgoing = !!outgoingRequestEntry || localPendingSent;
-    const isPendingIncoming = !!incomingRequestEntry;
-    const isBlocked = !!blockedEntry;
-
-    const isFriendActionLoading =
-        sendFriendRequestMutation.isPending ||
-        acceptFriendRequestMutation.isPending ||
-        cancelFriendRequestMutation.isPending ||
-        unfriendMutation.isPending ||
-        blockUserMutation.isPending ||
-        unblockUserMutation.isPending;
-
-    const handleAddFriend = async (friendTarget?: FriendEntry | string) => {
-        const rawTarget = typeof friendTarget === "object"
-            ? (friendTarget.userId || friendTarget.id)
-            : (targetUserId || (typeof friendTarget === "string" ? friendTarget : ""));
-        const targetId = isUuid(rawTarget) ? rawTarget : "";
-        if (!targetId) return;
-        setLocalPendingSent(true);
-        try {
-            await sendFriendRequestMutation.mutateAsync({ addresseeId: targetId });
-            triggerToast();
-        } catch (e) {
-            setLocalPendingSent(false);
-            console.error("Failed to send friend request:", e);
-        }
-    };
-
-    const handleUnfriend = async (friendTarget?: FriendEntry | string) => {
-        let rawFriendshipId = typeof friendTarget === "object" ? (friendTarget.friendshipId || friendTarget.id) : undefined;
-        if (!rawFriendshipId && currentFriendEntry) {
-            rawFriendshipId = currentFriendEntry.friendshipId || currentFriendEntry.id;
-        }
-        if (!rawFriendshipId && typeof friendTarget === "string") {
-            rawFriendshipId = friendTarget;
-        }
-        const friendshipId = isUuid(rawFriendshipId) ? rawFriendshipId : "";
-        if (!friendshipId) return;
-        try {
-            await unfriendMutation.mutateAsync(friendshipId);
-            triggerToast();
-        } catch (e) {
-            console.error("Failed to unfriend:", e);
-        }
-    };
-
-    const handleAcceptRequest = async (req?: FriendRequest) => {
-        const reqId = req?.id || incomingRequestEntry?.id;
-        if (!reqId || !isUuid(reqId)) return;
-        try {
-            await acceptFriendRequestMutation.mutateAsync(reqId);
-            triggerToast();
-        } catch (e) {
-            console.error("Failed to accept friend request:", e);
-        }
-    };
-
-    const handleDeclineRequest = async (id?: string) => {
-        const reqId = id || incomingRequestEntry?.id;
-        if (!reqId || !isUuid(reqId)) return;
-        try {
-            await cancelFriendRequestMutation.mutateAsync(reqId);
-            triggerToast();
-        } catch (e) {
-            console.error("Failed to decline friend request:", e);
-        }
-    };
-
-    const handleCancelOutgoingRequest = async (id?: string) => {
-        const reqId = id || outgoingRequestEntry?.id;
-        setLocalPendingSent(false);
-        if (!reqId || !isUuid(reqId)) return;
-        try {
-            await cancelFriendRequestMutation.mutateAsync(reqId);
-            triggerToast();
-        } catch (e) {
-            console.error("Failed to cancel friend request:", e);
-        }
-    };
-
-    const handleBlockFriend = async (userTarget?: FriendEntry | string) => {
-        const rawBlock = typeof userTarget === "object" ? (userTarget.userId || userTarget.id) : (targetUserId || (typeof userTarget === "string" ? userTarget : ""));
-        const blockId = isUuid(rawBlock) ? rawBlock : "";
-        if (!blockId) return;
-        try {
-            await blockUserMutation.mutateAsync(blockId);
-            triggerToast();
-        } catch (e) {
-            console.error("Failed to block user:", e);
-        }
-    };
-
-    const handleUnblockUser = async (userTarget?: FriendEntry | string) => {
-        const rawUnblock = typeof userTarget === "object" ? (userTarget.friendshipId || userTarget.id) : (blockedEntry?.friendshipId || blockedEntry?.id || (typeof userTarget === "string" ? userTarget : ""));
-        const unblockId = isUuid(rawUnblock) ? rawUnblock : "";
-        if (!unblockId) return;
-        try {
-            await unblockUserMutation.mutateAsync(unblockId);
-            triggerToast();
-        } catch (e) {
-            console.error("Failed to unblock user:", e);
-        }
-    };
-
-    // Guestbook backend queries & mutations
-    const rawTargetProfileId = isOwnProfile
-        ? (myProfileData?.id || user?.id)
-        : (otherUserProfileData?.id || remoteProfile?.id);
-    const targetProfileId = (rawTargetProfileId && isUuid(rawTargetProfileId)) ? rawTargetProfileId : "";
-    const { data: rawGuestbookComments = [], isLoading: isGuestbookLoading } = useGuestbookCommentsQuery(
-        targetProfileId,
-        Boolean(targetProfileId) && activeTab === "guestbook"
-    );
-    const createGuestbookMutation = useCreateGuestbookCommentMutation();
-    const deleteGuestbookMutation = useDeleteGuestbookCommentMutation();
-
-    const [likedCommentsMap, setLikedCommentsMap] = useState<Record<string, boolean>>({});
-    const [newCommentText, setNewCommentText] = useState("");
-
-    const displayedGuestbookComments = useMemo<GuestbookComment[]>(() => {
-        if (!Array.isArray(rawGuestbookComments)) return [];
-        return rawGuestbookComments.map((c) => {
-            const authorName = c.author?.name || c.author?.username || c.authorName || c.authorUsername || "Gamer";
-            const authorAvatar = c.author?.avatarUrl || c.author?.avatar_url || c.author?.avatar || c.authorAvatar || "";
-            const isLiked = !!likedCommentsMap[c.id];
-            const canDelete = isOwnProfile || (!!user?.id && (c.authorId === user.id || c.author?.id === user.id));
-
-            return {
-                id: c.id,
-                author: authorName,
-                avatar: authorAvatar,
-                date: c.createdAt ? new Date(c.createdAt).toLocaleDateString(language === "vi" ? "vi-VN" : "en-US", { hour: "2-digit", minute: "2-digit" }) : t("feed.justNow", { defaultValue: "Vừa xong" }),
-                content: c.content,
-                likes: (c.likes || 0) + (isLiked ? 1 : 0),
-                isLiked,
-                authorId: c.authorId || c.author?.id,
-                canDelete,
-            };
-        });
-    }, [rawGuestbookComments, likedCommentsMap, isOwnProfile, user, language, t]);
-
-    const handleAddGuestbook = async (e: React.FormEvent) => {
-        e.preventDefault();
-        const commentContent = newCommentText.trim();
-        if (!commentContent) return;
-        if (!targetProfileId) {
-            triggerToast(false, t("profile.notFoundTitle", { defaultValue: "Không tìm thấy thông tin hồ sơ để gửi lời nhắn." }));
-            return;
-        }
-        if (!isLoggedIn) {
-            triggerToast(false, t("auth.loginSubtitle", { defaultValue: "Vui lòng đăng nhập để gửi lời nhắn." }));
-            return;
-        }
-
-        try {
-            await createGuestbookMutation.mutateAsync({
-                profileId: targetProfileId,
-                data: { content: commentContent },
-            });
-            setNewCommentText("");
-            triggerToast(true, t("profile.guestbookSendSuccess", { defaultValue: "Đã gửi lời nhắn lên sổ lưu bút thành công!" }));
-        } catch (err: unknown) {
-            const errorMsg = (err as { message?: string })?.message || t("profile.guestbookSendError", { defaultValue: "Không thể gửi lời nhắn, vui lòng thử lại." });
-            triggerToast(false, errorMsg);
-        }
-    };
-
-    const handleDeleteGuestbook = async (commentId: string) => {
-        if (!targetProfileId) return;
-        try {
-            await deleteGuestbookMutation.mutateAsync({
-                profileId: targetProfileId,
-                id: commentId,
-            });
-            triggerToast(true, t("profile.guestbookDeleteSuccess", { defaultValue: "Đã xóa lời nhắn." }));
-        } catch (err: unknown) {
-            const errorMsg = (err as { message?: string })?.message || t("profile.guestbookDeleteError", { defaultValue: "Không thể xóa lời nhắn." });
-            triggerToast(false, errorMsg);
-        }
-    };
-
-    const toggleLikeComment = (id: string) => {
-        setLikedCommentsMap((prev) => ({
-            ...prev,
-            [id]: !prev[id],
-        }));
-    };
-
-    // Library games backend queries & mutations
-    const rawLibraryGamesUserId = isOwnProfile
-        ? (myProfileData?.id || user?.id)
-        : (otherUserProfileData?.id || remoteProfile?.id);
-    const libraryGamesUserId = (rawLibraryGamesUserId && isUuid(rawLibraryGamesUserId)) ? rawLibraryGamesUserId : "";
-    const isGamesOrOverviewTab = activeTab === "overview" || activeTab === "games";
-    const { data: rawLibraryGames = [], isLoading: isLibraryGamesLoading } = useLibraryGamesQuery(
-        libraryGamesUserId,
-        Boolean(libraryGamesUserId) && isGamesOrOverviewTab
-    );
-    const createLibraryGameMutation = useCreateLibraryGameMutation();
-    const deleteLibraryGameMutation = useDeleteLibraryGameMutation();
-
-    const displayedLibraryGames = useMemo<LibraryGame[]>(() => {
-        if (!Array.isArray(rawLibraryGames)) return [];
-        return rawLibraryGames.map((g) => ({
-            id: g.id,
-            name: g.name,
-            logo: g.logo || DEFAULT_GAME_LOGO,
-            hours: g.hours ?? 0,
-            lastPlayed: g.lastPlayed || t("profile.recently", { defaultValue: "Gần đây" }),
-            achievements: g.achievements ?? 0,
-            totalAchievements: g.totalAchievements ?? 0,
-            keyStat: g.keyStat || (g.hours ? `${g.hours}h` : t("profile.playing", { defaultValue: "Đang chơi" })),
-            rank: g.rank || "Player",
-            mvpCount: g.mvpCount || "0",
-            kdRatio: g.kdRatio || "1.0",
-            tagColor: g.tagColor || "bg-primary",
-            isFeatured: false,
-        }));
-    }, [rawLibraryGames, t]);
-
-    const handleAddLibraryGame = async (gameData: { name: string; hours?: number; rank?: string; logo?: string }) => {
-        try {
-            await createLibraryGameMutation.mutateAsync({
-                name: gameData.name,
-                hours: gameData.hours || 0,
-                rank: gameData.rank || "Player",
-                logo: gameData.logo || DEFAULT_GAME_LOGO,
-                keyStat: `${gameData.hours || 0}h`,
-            });
-            triggerToast(true, t("profile.addGameSuccess", { defaultValue: "Đã thêm game vào thư viện thành công!" }));
-        } catch (err: unknown) {
-            const errorMsg = (err as { message?: string })?.message || t("profile.addGameError", { defaultValue: "Không thể thêm game vào thư viện." });
-            triggerToast(false, errorMsg);
-        }
-    };
-
-    const handleDeleteLibraryGame = async (gameId: string | number) => {
-        const idStr = String(gameId);
-        if (!isUuid(idStr)) return;
-        try {
-            await deleteLibraryGameMutation.mutateAsync(idStr);
-            triggerToast(true, t("profile.removeGameSuccess", { defaultValue: "Đã xóa game khỏi thư viện." }));
-        } catch (err: unknown) {
-            const errorMsg = (err as { message?: string })?.message || t("profile.removeGameError", { defaultValue: "Không thể xóa game khỏi thư viện." });
-            triggerToast(false, errorMsg);
-        }
-    };
-
     const [toastState, setToastState] = useState<{ isError?: boolean; message?: string } | null>(null);
 
     const triggerToast = (isSuccess = true, customMsg?: string) => {
@@ -879,6 +505,68 @@ export const UserProfile = ({ userId }: UserProfileProps) => {
         setToastState({ isError: !isSuccess, message });
         setTimeout(() => setToastState(null), 2500);
     };
+
+    const rawTargetUserId = isOwnProfile
+        ? (myProfileData?.id || user?.id)
+        : (otherUserProfileData?.id || remoteProfile?.id);
+
+    const {
+        friendsList,
+        friendRequestsList,
+        outgoingRequestsList,
+        blockedUsersList,
+        isFriendsLoading,
+        isIncomingLoading,
+        isOutgoingLoading,
+        isBlockedLoading,
+        isFriend,
+        isPendingOutgoing,
+        isPendingIncoming,
+        isBlocked,
+        isFriendActionLoading,
+        handleAddFriend,
+        handleUnfriend,
+        handleAcceptRequest,
+        handleDeclineRequest,
+        handleCancelOutgoingRequest,
+        handleBlockFriend,
+        handleUnblockUser,
+    } = useProfileFriendships({
+        isLoggedIn,
+        currentUserId: user?.id,
+        isOwnProfile,
+        isFriendsTabActive: activeTab === "friends",
+        rawTargetUserId,
+        targetUserHandle: identity.handle?.replace(/^@/, "").toLowerCase() || "",
+        targetUserName: identity.name.toLowerCase(),
+        triggerToast,
+    });
+
+    const {
+        isGuestbookLoading,
+        displayedGuestbookComments,
+        newCommentText,
+        setNewCommentText,
+        isSendingGuestbook,
+        handleAddGuestbook,
+        handleDeleteGuestbook,
+        toggleLikeComment,
+        isLibraryGamesLoading,
+        isAddingLibraryGame,
+        displayedLibraryGames,
+        handleAddLibraryGame,
+        handleDeleteLibraryGame,
+    } = useProfileGuestbookAndLibrary({
+        rawTargetProfileId: rawTargetUserId,
+        currentUserId: user?.id,
+        isOwnProfile,
+        isLoggedIn,
+        isGuestbookTabActive: activeTab === "guestbook",
+        isGamesOrOverviewTab: activeTab === "overview" || activeTab === "games",
+        language,
+        t,
+        triggerToast,
+    });
 
     const avatarUrl = (isOwnProfile && customAvatar)
         ? customAvatar
@@ -1051,7 +739,7 @@ export const UserProfile = ({ userId }: UserProfileProps) => {
                         isOwnProfile={isOwnProfile}
                         onAddGame={handleAddLibraryGame}
                         onDeleteGame={handleDeleteLibraryGame}
-                        isSubmitting={createLibraryGameMutation.isPending}
+                        isSubmitting={isAddingLibraryGame}
                         t={t}
                     />
                 )}
@@ -1106,7 +794,7 @@ export const UserProfile = ({ userId }: UserProfileProps) => {
                         onToggleLike={toggleLikeComment}
                         onDeleteComment={handleDeleteGuestbook}
                         isLoading={isGuestbookLoading}
-                        isSubmitting={createGuestbookMutation.isPending}
+                        isSubmitting={isSendingGuestbook}
                         displayName={identity.name}
                         t={t}
                     />

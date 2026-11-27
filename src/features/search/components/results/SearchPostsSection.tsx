@@ -1,0 +1,121 @@
+import { AppIcon as FontAwesomeIcon } from "@/shared/components/ui/Icon";
+import { UserAvatar } from "@/shared/components/ui/UserAvatar";
+import { CaretUp as faCaretUp, CaretDown as faCaretDown, Chat as faComment } from "@phosphor-icons/react";
+import type { PostData } from "@/features/post";
+import type { TranslateFn } from "@/shared/hooks/useTranslate";
+
+interface SearchPostsSectionProps {
+    posts: PostData[];
+    showViewAll: boolean;
+    totalPosts: number;
+    onViewAll: () => void;
+    onOpenPost: (postId: string | number) => void;
+    t: TranslateFn;
+}
+
+export function SearchPostsSection({
+    posts,
+    showViewAll,
+    totalPosts,
+    onViewAll,
+    onOpenPost,
+    t,
+}: SearchPostsSectionProps) {
+    if (posts.length === 0) return null;
+
+    return (
+        <div className="flex flex-col gap-2.5">
+            <div className="flex items-baseline justify-between">
+                <h2 className="text-xs font-semibold uppercase tracking-wider text-text-muted">
+                    {t("search.postsTitle", { defaultValue: "Bài viết" })}
+                </h2>
+                {showViewAll && (
+                    <button
+                        type="button"
+                        onClick={onViewAll}
+                        className="text-xs text-text-muted hover:text-text transition-colors cursor-pointer"
+                    >
+                        {t("search.viewAllWithCount", {
+                            count: totalPosts,
+                            defaultValue: `Xem tất cả (${totalPosts})`,
+                        })}
+                    </button>
+                )}
+            </div>
+
+            <div className="flex flex-col gap-2">
+                {posts.map((post) => {
+                    const authorName =
+                        typeof post.author === "string" ? post.author : post.author?.name || "Vô danh";
+                    const authorAvatar =
+                        typeof post.author === "object"
+                            ? post.author?.avatarUrl || post.author?.avatar
+                            : post.authorAvatar;
+                    const score = (post.upvotes ?? post.likes ?? 0) - (post.downvotes ?? 0);
+                    const commentsCount = post.commentsCount ?? post.comments ?? 0;
+
+                    return (
+                        <div
+                            key={post.id}
+                            onClick={() => onOpenPost(post.id)}
+                            className="group flex flex-col p-4 rounded-xl bg-surface hover:bg-surface-hover transition-colors cursor-pointer gap-2"
+                        >
+                            <div className="flex items-center justify-between text-xs">
+                                <div className="flex items-center gap-2">
+                                    <UserAvatar
+                                        src={authorAvatar}
+                                        name={authorName}
+                                        className="w-6 h-6"
+                                        textClassName="text-[10px]"
+                                    />
+                                    <span className="font-semibold text-text truncate">{authorName}</span>
+                                    {post.community && (
+                                        <>
+                                            <span className="text-text-faint">
+                                                {t("search.inCommunity", { defaultValue: "trong" })}
+                                            </span>
+                                            <span className="text-text-muted truncate">{post.community.name}</span>
+                                        </>
+                                    )}
+                                </div>
+                                <span className="text-[11px] text-text-faint">{post.timeAgo}</span>
+                            </div>
+
+                            {post.title && (
+                                <h3 className="text-sm font-semibold text-text line-clamp-1">{post.title}</h3>
+                            )}
+
+                            <p className="text-xs text-text-muted line-clamp-2 leading-relaxed">{post.content}</p>
+
+                            <div className="flex items-center justify-between text-xs text-text-faint pt-1">
+                                <div className="flex items-center gap-3">
+                                    <div className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-surface-inner text-text-muted">
+                                        <FontAwesomeIcon icon={faCaretUp} className="text-xs" />
+                                        <span className="text-[11px] font-semibold text-text min-w-[1rem] text-center">
+                                            {score}
+                                        </span>
+                                        <FontAwesomeIcon icon={faCaretDown} className="text-xs" />
+                                    </div>
+                                    <span className="flex items-center gap-1.5 text-text-muted">
+                                        <FontAwesomeIcon icon={faComment} className="text-xs" />
+                                        <span>{commentsCount}</span>
+                                    </span>
+                                </div>
+
+                                {post.hashtags && post.hashtags.length > 0 && (
+                                    <div className="flex items-center gap-2">
+                                        {post.hashtags.slice(0, 3).map((h) => (
+                                            <span key={h} className="text-[11px] font-mono text-text-faint">
+                                                {h}
+                                            </span>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+                    );
+                })}
+            </div>
+        </div>
+    );
+}

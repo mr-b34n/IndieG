@@ -1,0 +1,109 @@
+import { Check, Plus } from "@phosphor-icons/react";
+import { formatCompactNumber } from "@/features/community/constants";
+import type { CommunityData } from "@/features/community/types";
+import type { TranslateFn } from "@/shared/hooks/useTranslate";
+
+interface SearchCommunitiesSectionProps {
+    communities: CommunityData[];
+    showViewAll: boolean;
+    totalCommunities: number;
+    onViewAll: () => void;
+    onOpenCommunity: (id: string) => void;
+    onToggleJoin: (id: string | number) => void;
+    t: TranslateFn;
+}
+
+export function SearchCommunitiesSection({
+    communities,
+    showViewAll,
+    totalCommunities,
+    onViewAll,
+    onOpenCommunity,
+    onToggleJoin,
+    t,
+}: SearchCommunitiesSectionProps) {
+    if (communities.length === 0) return null;
+
+    return (
+        <div className="flex flex-col gap-2.5">
+            <div className="flex items-baseline justify-between">
+                <h2 className="text-xs font-semibold uppercase tracking-wider text-text-muted">
+                    {t("search.communitiesTitle", { defaultValue: "Cộng đồng" })}
+                </h2>
+                {showViewAll && (
+                    <button
+                        type="button"
+                        onClick={onViewAll}
+                        className="text-xs text-text-muted hover:text-text transition-colors cursor-pointer"
+                    >
+                        {t("search.viewAllWithCount", {
+                            count: totalCommunities,
+                            defaultValue: `Xem tất cả (${totalCommunities})`,
+                        })}
+                    </button>
+                )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {communities.map((comm) => (
+                    <div
+                        key={comm.id}
+                        onClick={() => onOpenCommunity(String(comm.id))}
+                        className="group flex items-center justify-between p-3 rounded-xl bg-surface hover:bg-surface-hover transition-colors cursor-pointer"
+                    >
+                        <div className="flex items-center gap-3 min-w-0">
+                            <div className="w-10 h-10 rounded-xl overflow-hidden shrink-0 bg-surface-inner">
+                                <img
+                                    src={comm.avatarUrl || comm.logo || comm.backdrop || comm.bannerUrl}
+                                    alt={comm.name}
+                                    referrerPolicy="no-referrer"
+                                    className="w-full h-full object-cover group-hover:scale-102 transition-transform"
+                                    loading="lazy"
+                                    onError={(e) => {
+                                        const fallback = comm.backdrop || comm.bannerUrl;
+                                        if (fallback && e.currentTarget.src !== fallback) {
+                                            e.currentTarget.src = fallback;
+                                        }
+                                    }}
+                                />
+                            </div>
+                            <div className="flex flex-col min-w-0">
+                                <h3 className="text-xs sm:text-sm font-semibold text-text truncate">{comm.name}</h3>
+                                <div className="flex items-center gap-1.5 text-[11px] text-text-faint truncate">
+                                    <span>
+                                        {t("search.members", {
+                                            count: formatCompactNumber(comm.membersCount ?? comm.members),
+                                            defaultValue: `${formatCompactNumber(comm.membersCount ?? comm.members)} thành viên`,
+                                        })}
+                                    </span>
+                                    {comm.category && <span>·</span>}
+                                    {comm.category && <span>{comm.category}</span>}
+                                </div>
+                            </div>
+                        </div>
+
+                        <button
+                            type="button"
+                            onClick={(e) => {
+                                e.stopPropagation();
+                                onToggleJoin(comm.id);
+                            }}
+                            className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer ${
+                                comm.joined
+                                    ? "bg-surface-inner text-text-muted hover:text-rose-400"
+                                    : "bg-surface-inner hover:bg-surface-hover text-text"
+                            }`}
+                        >
+                            {comm.joined ? <Check className="w-3 h-3" /> : <Plus className="w-3 h-3" />}
+                            <span className="hidden sm:inline">
+                                {comm.joined
+                                    ? t("community.joinedButton", { defaultValue: "Đã tham gia" })
+                                    : t("community.join", { defaultValue: "Tham gia" })}
+                            </span>
+                        </button>
+                    </div>
+                ))}
+            </div>
+        </div>
+    );
+}

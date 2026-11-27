@@ -1,7 +1,5 @@
 import { useState, useMemo, useEffect, useRef } from 'react';
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router';
-import { AppIcon as FontAwesomeIcon } from "@/shared/components/ui/Icon";
-import { CaretRight as faChevronRight, MagnifyingGlass as faMagnifyingGlass, X as faXmark, CaretDown as faChevronDown, GameController as faGamepad, PushPin as faThumbtack } from "@phosphor-icons/react";
 import { useCommunitiesStore } from '@/features/community';
 import { useGameStore } from '@/features/game';
 import { useThemeStore } from '@/shared/store/useThemeStore';
@@ -24,7 +22,6 @@ import {
     extractPostList,
     extractMemberList,
     extractReportList,
-    type PostDto,
     type UserProfileDto,
     type CommunityMemberDto,
 } from '@/shared/api';
@@ -33,71 +30,20 @@ import type { CommunityData } from '@/features/community/types';
 
 import { CommunityHubSidebar } from '@/features/community/components/hub/CommunityHubSidebar';
 import { CommunityHubHeader } from '@/features/community/components/hub/CommunityHubHeader';
-import {
-    CommunityHubFeed,
-    type CommunityFeedPost,
-    type PostType,
-} from '@/features/community/components/hub/CommunityHubFeed';
-import { CommunityHubMembers } from '@/features/community/components/hub/CommunityHubMembers';
-import { CommunityHubMediaView, type MediaItem } from '@/features/community/components/hub/CommunityHubMediaView';
-import { CommunityHubEventsView } from '@/features/community/components/hub/CommunityHubEventsView';
-import { CommunityHubAboutView } from '@/features/community/components/hub/CommunityHubAboutView';
+import type { CommunityFeedPost, PostType } from '@/features/community/components/hub/CommunityHubFeed';
+import type { MediaItem } from '@/features/community/components/hub/CommunityHubMediaView';
 import {
     CommunityHubRightRail,
     type ContributorItem,
     type UpcomingEventTimelineItem,
 } from '@/features/community/components/hub/CommunityHubRightRail';
 import { CreateThreadModal } from '@/features/community/components/hub/CreateThreadModal';
-import { CommunityHubPinned, type PinnedThreadItem } from '@/features/community/components/hub/CommunityHubPinned';
-import { CreatePostBox } from '@/features/feed/components/CreatePostBox';
+import type { PinnedThreadItem } from '@/features/community/components/hub/CommunityHubPinned';
 import { useCreatePostModalStore } from '@/features/feed/store/useCreatePostModalStore';
 import { usePostsStore } from '@/features/post';
-
-// Community Admin Management Views
-import { CommunityManageOverview } from '@/features/community/components/hub/CommunityManageOverview';
-import { CommunityManageModeration } from '@/features/community/components/hub/CommunityManageModeration';
-import { CommunityManageReports } from '@/features/community/components/hub/CommunityManageReports';
-import { CommunityManageMembers } from '@/features/community/components/hub/CommunityManageMembers';
-import { CommunityManageRules } from '@/features/community/components/hub/CommunityManageRules';
-import { CommunityManageSettings } from '@/features/community/components/hub/CommunityManageSettings';
-
-
-function mapPostDtoToCommunityFeedPost(dto: PostDto): CommunityFeedPost {
-    const matchedTag = dto.tags?.map((t) => t.toLowerCase()).find((t) => ["guide", "question", "showcase", "poll", "event"].includes(t));
-    const rawType = (matchedTag || "discussion") as PostType;
-    const upvotes = dto.upvotes ?? dto.likes ?? 0;
-    const downvotes = dto.downvotes ?? 0;
-
-    const authorName = dto.user?.name || dto.user?.displayName || dto.user?.username || (dto.authorId ? `User_${dto.authorId.slice(0, 5)}` : "Thành viên");
-    const authorHandle = dto.user?.username ? `@${dto.user.username}` : dto.user?.name ? `@${dto.user.name}` : (dto.authorId ? `@user_${dto.authorId.slice(0, 5)}` : "@member");
-    const authorAvatar = dto.user?.avatar || dto.user?.avatarUrl || "";
-
-    return {
-        id: String(dto.id),
-        type: rawType,
-        title: dto.title || "Bài viết",
-        content: dto.content || "",
-        authorName,
-        authorHandle,
-        authorAvatar,
-        authorRank: "Member",
-        isPinned: !!dto.pinned,
-        createdAt: dto.createdAt ? new Date(dto.createdAt).toLocaleDateString("vi-VN") : "Vừa xong",
-        repliesCount: dto.commentsCount ?? 0,
-        viewsCount: 1,
-        likesCount: upvotes,
-        upvotes: upvotes,
-        downvotes: downvotes,
-        score: dto.score ?? (upvotes - downvotes),
-        repostsCount: 0,
-        isLiked: dto.currentUserVoteType === 1,
-        currentUserVoteType: typeof dto.currentUserVoteType === "number" ? dto.currentUserVoteType : 0,
-        images: dto.images && dto.images.length > 0 ? dto.images : undefined,
-        tags: dto.tags || [],
-        isSpoiler: (dto as unknown as { isSpoiler?: boolean }).isSpoiler || dto.tags?.includes("spoiler"),
-        isNsfw: (dto as unknown as { isNsfw?: boolean }).isNsfw || dto.tags?.includes("nsfw"),
-    };
-}
+import { mapPostDtoToCommunityFeedPost } from './communityMappers';
+import { CommunityTopBar } from './CommunityTopBar';
+import { CommunityViewContent } from './CommunityViewContent';
 
 export function CommunityDetailPage() {
     let communityId = "raft";
@@ -677,134 +623,30 @@ export function CommunityDetailPage() {
     return (
         <div className="w-full max-w-7xl mx-auto flex flex-col gap-5 font-sans text-text animate-fade-in pb-16">
             {/* 1. TOP BREADCRUMB / SEARCH BAR / ROLE TOGGLE */}
-            <div className="w-full flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-divider-primary/40 pb-2.5 select-none">
-                <div className="flex items-center gap-2 text-xs font-mono font-bold tracking-wider flex-wrap">
-                    <button
-                        type="button"
-                        onClick={() => navigate({ to: "/community" })}
-                        className="text-text-muted hover:text-text cursor-pointer transition-colors"
-                    >
-                        COMMUNITIES
-                    </button>
-                    <FontAwesomeIcon icon={faChevronRight} className="text-[8px] text-text-faint" />
-                    <div className="relative">
-                        <button
-                            type="button"
-                            onClick={() => {
-                                if (isManageView) {
-                                    handleNavChange("home");
-                                } else {
-                                    setShowCommunitySwitcher(!showCommunitySwitcher);
-                                }
-                            }}
-                            className="text-primary hover:underline cursor-pointer flex items-center gap-1.5 uppercase font-bold"
-                        >
-                            <span>{community.name}</span>
-                            {!isManageView && <FontAwesomeIcon icon={faChevronDown} className="text-[8px]" />}
-                        </button>
-
-                        {showCommunitySwitcher && (
-                            <>
-                                <div
-                                    className="fixed inset-0 z-40"
-                                    onClick={() => setShowCommunitySwitcher(false)}
-                                />
-                                <div
-                                    ref={communitySwitcherRef}
-                                    className="absolute left-0 top-full mt-1.5 w-52 bg-surface border border-divider-primary rounded-[6px] shadow-2xl z-50 p-1 flex flex-col gap-0.5 max-h-60 overflow-y-auto overscroll-contain"
-                                >
-                                    {communities.map((c, idx) => (
-                                        <button
-                                            key={`${c.id}-${idx}`}
-                                            type="button"
-                                            onClick={() => {
-                                                navigate({
-                                                    to: "/community/$communityId",
-                                                    params: { communityId: String(c.id) },
-                                                });
-                                                setShowCommunitySwitcher(false);
-                                            }}
-                                            className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-[4px] text-xs font-semibold text-left transition-colors cursor-pointer ${
-                                                c.id === community.id
-                                                    ? "bg-primary/10 text-primary font-bold"
-                                                    : "text-text-muted hover:text-text hover:bg-surface-hover/60"
-                                            }`}
-                                        >
-                                            <img
-                                                src={c.logo}
-                                                alt={c.name}
-                                                className="w-4 h-4 rounded-[2px] object-cover"
-                                            />
-                                            <span className="truncate">{c.name}</span>
-                                        </button>
-                                    ))}
-                                </div>
-                            </>
-                        )}
-                    </div>
-
-                    {/* Manage Sub-Breadcrumb */}
-                    {isManageView && (
-                        <>
-                            <FontAwesomeIcon icon={faChevronRight} className="text-[8px] text-text-faint" />
-                            <button
-                                type="button"
-                                onClick={() => handleNavChange("manage-overview")}
-                                className="text-text-muted hover:text-text cursor-pointer transition-colors"
-                            >
-                                MANAGE
-                            </button>
-                            <FontAwesomeIcon icon={faChevronRight} className="text-[8px] text-text-faint" />
-                            <span className="text-primary uppercase font-bold">
-                                {getManageBreadcrumbTitle(activeNav)}
-                            </span>
-                        </>
-                    )}
-
-                    {/* Associated Game Page Link in Breadcrumb */}
-                    {resolvedGameSlug && (
-                        <div className="flex items-center gap-2">
-                            <span className="text-text-faint">•</span>
-                            <button
-                                type="button"
-                                onClick={() => navigate({ to: `/game/${resolvedGameSlug}` })}
-                                className="flex items-center gap-1.5 px-2 py-0.5 rounded-[4px] bg-primary/10 hover:bg-primary/20 text-primary border border-primary/25 hover:border-primary text-[11px] font-mono font-semibold transition-colors cursor-pointer"
-                                title={isVi ? `Đến trang game ${gameData?.name || community.gameName || resolvedGameSlug}` : `Go to game page for ${gameData?.name || community.gameName || resolvedGameSlug}`}
-                            >
-                                <FontAwesomeIcon icon={faGamepad} className="text-[10px]" />
-                                <span className="uppercase">Game: {gameData?.name || community.gameName || resolvedGameSlug}</span>
-                            </button>
-                        </div>
-                    )}
-                </div>
-
-                {/* Right controls: Search Input */}
-                <div className="flex items-center gap-2.5 self-end sm:self-auto">
-                    {/* Search Input */}
-                    <div className="relative w-36 sm:w-56">
-                        <FontAwesomeIcon
-                            icon={faMagnifyingGlass}
-                            className="absolute left-2.5 top-1/2 -translate-y-1/2 text-text-faint text-xs"
-                        />
-                        <input
-                            type="text"
-                            value={searchQuery}
-                            onChange={(e) => setSearchQuery(e.target.value)}
-                            placeholder={`Search in ${community.name}...`}
-                            className="w-full h-7.5 pl-8 pr-7 bg-surface-inner hover:bg-surface-hover/60 focus:bg-surface border border-divider-primary/50 focus:border-primary rounded-[4px] text-xs font-medium text-text placeholder:text-text-faint focus:outline-none transition-colors"
-                        />
-                        {searchQuery && (
-                            <button
-                                type="button"
-                                onClick={() => setSearchQuery("")}
-                                className="absolute right-2 top-1/2 -translate-y-1/2 text-text-faint hover:text-text cursor-pointer"
-                            >
-                                <FontAwesomeIcon icon={faXmark} className="text-xs" />
-                            </button>
-                        )}
-                    </div>
-                </div>
-            </div>
+            <CommunityTopBar
+                community={community}
+                communities={communities}
+                isManageView={isManageView}
+                manageBreadcrumbTitle={getManageBreadcrumbTitle(activeNav)}
+                showCommunitySwitcher={showCommunitySwitcher}
+                communitySwitcherRef={communitySwitcherRef}
+                resolvedGameSlug={resolvedGameSlug}
+                gameName={gameData?.name || community.gameName}
+                isVi={isVi}
+                searchQuery={searchQuery}
+                onGoCommunities={() => navigate({ to: "/community" })}
+                onSelectCommunity={(id) =>
+                    navigate({
+                        to: "/community/$communityId",
+                        params: { communityId: id },
+                    })
+                }
+                onToggleSwitcher={() => setShowCommunitySwitcher((prev) => !prev)}
+                onCloseSwitcher={() => setShowCommunitySwitcher(false)}
+                onNavigateNav={handleNavChange}
+                onGoGame={(slug) => navigate({ to: `/game/${slug}` })}
+                onSearchChange={setSearchQuery}
+            />
 
             {/* 2. RESPONSIVE LAYOUT (Mobile: 1-col with horizontal nav; Pad: 2-col with left sidebar; Desktop: 3-col) */}
             <div className="w-full flex flex-col md:flex-row items-start gap-4 lg:gap-6 min-w-0">
@@ -899,134 +741,31 @@ export function CommunityDetailPage() {
 
                     {/* VIEW SWITCHER: Display content according to selected destination */}
                     <div key={activeNav} className="w-full flex flex-col gap-3 animate-fade-in">
-                    {activeNav === "manage-overview" ? (
-                        <CommunityManageOverview
-                            communityId={String(community.id)}
-                            communityName={community.name}
-                            totalMembers={community.members}
+                        <CommunityViewContent
+                            activeNav={activeNav}
+                            community={community}
+                            displayMembersCount={displayMembersCount}
                             userRole={userRole}
+                            isUserJoined={isUserJoined}
                             isVi={isVi}
-                            onNavigate={handleNavChange}
-                        />
-                    ) : activeNav === "manage-moderation" ? (
-                        <CommunityManageModeration
-                            communityId={String(community.id)}
-                            communityName={community.name}
-                            initialTab="reports"
-                            userRole={userRole}
-                            isVi={isVi}
-                            onNavigateRules={() => handleNavChange("manage-rules")}
-                        />
-                    ) : activeNav === "manage-reports" ? (
-                        <CommunityManageReports
-                            communityId={String(community.id)}
-                            communityName={community.name}
-                            userRole={userRole}
-                            isVi={isVi}
-                            onNavigateRules={() => handleNavChange("manage-rules")}
-                        />
-                    ) : activeNav === "manage-members" ? (
-                        <CommunityManageMembers
-                            communityId={String(community.id)}
-                            communityName={community.name}
-                            userRole={userRole}
-                            isVi={isVi}
-                        />
-                    ) : activeNav === "manage-rules" ? (
-                        <CommunityManageRules
-                            communityId={String(community.id)}
-                            communityName={community.name}
-                            initialRules={Array.isArray(community.rules) ? JSON.stringify(community.rules) : community.rules}
-                            isVi={isVi}
-                        />
-                    ) : activeNav === "manage-settings" ? (
-                        <CommunityManageSettings
-                            communityId={String(community.id)}
-                            communityName={community.name}
-                            communityDescription={community.description}
-                            communitySlug={String(community.slug || community.id)}
-                            communityTags={community.tags}
-                            communityPrivacy={community.privacy}
-                            communityLogo={community.logo}
-                            communityBackdrop={community.backdrop}
-                            membersCount={displayMembersCount}
+                            resolvedGameSlug={resolvedGameSlug}
                             gameName={gameData?.name || community.gameName}
-                            userRole={userRole}
-                            isVi={isVi}
-                            onNavigateRules={() => handleNavChange("manage-rules")}
+                            contributorsData={contributorsData}
+                            mediaGalleryData={mediaGalleryData}
+                            upcomingEventsData={upcomingEventsData}
+                            pinnedFeedPosts={pinnedFeedPosts}
+                            pinnedThreadsData={pinnedThreadsData}
+                            filteredFeedPosts={filteredFeedPosts}
+                            activeFilter={activeFilter}
+                            sortMode={sortMode}
+                            hasNextPage={Boolean(hasNextPage)}
+                            isFetchingNextPage={isFetchingNextPage}
+                            onNavigateNav={handleNavChange}
+                            onFilterChange={setActiveFilter}
+                            onSortChange={setSortMode}
+                            onOpenPost={(postId) => navigate({ to: `/post/${postId}` as string })}
+                            onLoadMore={() => void fetchNextPage()}
                         />
-                    ) : activeNav === "members" ? (
-                        <CommunityHubMembers
-                            communityId={String(community.id)}
-                            communityName={community.name}
-                            contributors={contributorsData}
-                            isVi={isVi}
-                        />
-                    ) : activeNav === "media" ? (
-                        <CommunityHubMediaView
-                            communityName={community.name}
-                            mediaItems={mediaGalleryData}
-                            isVi={isVi}
-                        />
-                    ) : activeNav === "events" ? (
-                        <CommunityHubEventsView
-                            communityName={community.name}
-                            events={upcomingEventsData}
-                            isVi={isVi}
-                        />
-                    ) : activeNav === "pinned" ? (
-                        <div className="w-full flex flex-col gap-4">
-                            {pinnedFeedPosts.length > 0 ? (
-                                <CommunityHubPinned
-                                    pinnedThreads={pinnedThreadsData}
-                                    onThreadClick={(postId) => navigate({ to: `/post/${postId}` as string })}
-                                    isVi={isVi}
-                                />
-                            ) : (
-                                <div className="py-14 text-center text-xs text-text-muted font-mono bg-surface-inner/30 rounded-[6px] border border-dashed border-divider-primary/50 flex flex-col items-center justify-center gap-2">
-                                    <FontAwesomeIcon icon={faThumbtack} className="text-2xl text-text-faint rotate-45 mb-1" />
-                                    <p className="font-semibold text-text">{isVi ? "Chưa có bài viết nào được ghim" : "No pinned posts yet"}</p>
-                                    <p className="text-[11px] text-text-faint">
-                                        {isVi ? "Các bài viết quan trọng sẽ xuất hiện tại đây khi được ghim." : "Important posts will appear here when pinned."}
-                                    </p>
-                                </div>
-                            )}
-                        </div>
-                    ) : activeNav === "rules" || activeNav === "about" || activeNav === "wiki" || activeNav === "links" ? (
-                        <CommunityHubAboutView
-                            viewType={activeNav as "rules" | "about" | "wiki" | "links"}
-                            communityName={community.name}
-                            description={community.description}
-                            customRules={Array.isArray(community.rules) ? JSON.stringify(community.rules) : community.rules}
-                            isVi={isVi}
-                            gameSlug={resolvedGameSlug}
-                            gameName={gameData?.name || community.gameName}
-                        />
-                    ) : (
-                        /* Default: Activity Feed (Home, Discussions, Guides) */
-                        <>
-                            {/* Feed Quick Post Box when joined */}
-                            {isUserJoined && (activeNav === "home" || activeNav === "discussions") && (
-                                <div className="w-full mb-1">
-                                    <CreatePostBox defaultCommunityId={community.id} hideCommunity />
-                                </div>
-                            )}
-                            <CommunityHubFeed
-                                posts={filteredFeedPosts}
-                                activeFilter={activeFilter}
-                                onFilterChange={(filter) => setActiveFilter(filter)}
-                                sortMode={sortMode}
-                                onSortChange={(mode) => setSortMode(mode)}
-                                onPostClick={(postId) => navigate({ to: `/post/${postId}` as string })}
-                                communityId={String(community.id)}
-                                communityName={community.name}
-                                isVi={isVi}
-                                hasNextPage={hasNextPage}
-                                isFetchingNextPage={isFetchingNextPage}
-                                onLoadMore={() => void fetchNextPage()}
-                            />
-                        </>
-                    )}
                     </div>
                 </main>
 
