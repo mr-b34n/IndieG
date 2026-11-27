@@ -8,7 +8,7 @@ import { type GameData, type GameScreenshotItem, type GameTabType } from "../typ
 
 interface GameOverviewTabProps {
     game: GameData;
-    relatedPosts?: any[];
+    relatedPosts?: unknown[];
     relatedGames?: GameData[];
     onViewCommunity?: () => void;
     onNavigateToTab?: (tab: GameTabType) => void;

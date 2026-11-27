@@ -79,13 +79,12 @@ export const AuthPage = () => {
 
     // Dynamic supporting status message for Stage 2: Server Authentication & Data Loading
     useEffect(() => {
-        if (!isLoading) {
-            setLoadingPhase(0);
-            return;
-        }
+        if (!isLoading) return;
+        const t0 = setTimeout(() => setLoadingPhase(0), 0);
         const t1 = setTimeout(() => setLoadingPhase(1), 1000);
         const t2 = setTimeout(() => setLoadingPhase(2), 2000);
         return () => {
+            clearTimeout(t0);
             clearTimeout(t1);
             clearTimeout(t2);
         };
@@ -320,8 +319,11 @@ export const AuthPage = () => {
                                 localStorage.setItem('indieg_refresh_token', refreshToken);
                                 localStorage.setItem('refresh_token', refreshToken);
                             }
-                            if (res.user?.username || (res.user as any)?.profile?.username) {
-                                userProfile = ((res.user as any)?.profile || res.user) as unknown as Record<string, unknown>;
+                            const resUserWithProfile = res.user as
+                                | (typeof res.user & { profile?: Record<string, unknown> })
+                                | undefined;
+                            if (resUserWithProfile?.username || resUserWithProfile?.profile?.username) {
+                                userProfile = (resUserWithProfile.profile || resUserWithProfile) as unknown as Record<string, unknown>;
                             } else {
                                 const me = await profilesApi.getMyProfile();
                                 if (me && (me.id || me.username)) {

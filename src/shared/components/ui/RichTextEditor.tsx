@@ -239,9 +239,12 @@ export const RichTextEditor = ({
     const mentionNodeRef = useRef<{ node: Text; startOffset: number; endOffset: number } | null>(null);
     const { candidates: mentionCandidates, loading: mentionLoading } = useMentionCandidates(mentionQuery);
 
-    useEffect(() => {
+    const mentionResetKey = `${mentionQuery ?? ""}:${mentionCandidates.length}`;
+    const [prevMentionResetKey, setPrevMentionResetKey] = useState(mentionResetKey);
+    if (mentionResetKey !== prevMentionResetKey) {
+        setPrevMentionResetKey(mentionResetKey);
         setMentionActiveIdx(0);
-    }, [mentionQuery, mentionCandidates.length]);
+    }
 
     const detectMentionAtCaret = useCallback(() => {
         if (!editorRef.current || typeof window === "undefined") return;

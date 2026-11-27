@@ -70,6 +70,34 @@ export const CommunityHubRightRail = ({
 
     const isAdminOrMod = userRole === "owner" || userRole === "admin" || userRole === "moderator";
 
+    const [isRulesExpanded, setIsRulesExpanded] = useState(false);
+    const [expandedRuleNums, setExpandedRuleNums] = useState<Set<string>>(new Set());
+
+    const formattedRules = useMemo(() => {
+        if (rules && rules.length > 0) {
+            return rules.map((r, idx) => {
+                const num = String(idx + 1).padStart(2, "0");
+                if (typeof r === "string") {
+                    return { num, text: r, title: undefined };
+                }
+                return {
+                    num: r.num || num,
+                    title: r.title,
+                    text: r.text || r.description || "",
+                };
+            });
+        }
+        return [
+            { num: "01", title: isVi ? "Tôn trọng và lịch sự" : "Respect & Civility", text: isVi ? "Không xúc phạm, quấy rối, phân biệt đối xử hoặc sử dụng ngôn từ kích động thù địch." : "Treat everyone with respect. No harassment, hate speech, or toxic behavior." },
+            { num: "02", title: isVi ? "Đăng bài đúng chủ đề & danh mục" : "Post in Relevant Categories", text: isVi ? "Chọn đúng loại bài viết (Thảo luận, Hướng dẫn, Media...) và tránh spam lặp lại." : "Use appropriate categories and post types. Avoid repetitive spam." },
+            { num: "03", title: isVi ? "Không chia sẻ hack, cheat & mã độc" : "No Hacks, Cheats or Malware", text: isVi ? "Nghiêm cấm chia sẻ phần mềm gian lận, hack tool, cracked game kèm mã độc hại." : "Do not share cheats, piracy links, malware, or game exploits." },
+            { num: "04", title: isVi ? "Cảnh báo Spoiler & nội dung nhạy cảm" : "Spoiler & Content Warnings", text: isVi ? "Sử dụng tag Spoiler cho cốt truyện mới và tuân thủ quy định độ tuổi của cộng đồng." : "Mark spoilers properly and follow community content guidelines." },
+            { num: "05", title: isVi ? "Không quảng cáo & bán hàng trái phép" : "No Unauthorized Ads", text: isVi ? "Không spam quảng cáo thương mại, link tiếp thị liên kết hoặc mua bán trái phép." : "No commercial advertising, affiliate links, or unauthorized trading." },
+            { num: "06", title: isVi ? "Tuân thủ hướng dẫn của Quản trị viên" : "Follow Moderator Decisions", text: isVi ? "Tôn trọng các quyết định điều hành và hướng dẫn từ đội ngũ quản trị viên." : "Respect decisions and moderation guidelines from community staff." },
+            { num: "07", title: isVi ? "Bảo vệ thông tin cá nhân" : "Protect Privacy", text: isVi ? "Không chia sẻ thông tin cá nhân (doxxing), số điện thoại, tài khoản của người khác." : "Do not share personal private info, phone numbers, or dox other members." },
+        ];
+    }, [rules, isVi]);
+
     if (isManageView && isAdminOrMod) {
         return (
             <div className="flex flex-col gap-5 text-text animate-fade-in font-sans">
@@ -150,9 +178,6 @@ export const CommunityHubRightRail = ({
     }
 
 
-    const [isRulesExpanded, setIsRulesExpanded] = useState(false);
-    const [expandedRuleNums, setExpandedRuleNums] = useState<Set<string>>(new Set());
-
     const toggleRuleDetail = (num: string) => {
         setExpandedRuleNums((prev) => {
             const next = new Set(prev);
@@ -164,33 +189,6 @@ export const CommunityHubRightRail = ({
             return next;
         });
     };
-
-    const fallbackRules = [
-        { num: "01", title: isVi ? "Tôn trọng và lịch sự" : "Respect & Civility", text: isVi ? "Không xúc phạm, quấy rối, phân biệt đối xử hoặc sử dụng ngôn từ kích động thù địch." : "Treat everyone with respect. No harassment, hate speech, or toxic behavior." },
-        { num: "02", title: isVi ? "Đăng bài đúng chủ đề & danh mục" : "Post in Relevant Categories", text: isVi ? "Chọn đúng loại bài viết (Thảo luận, Hướng dẫn, Media...) và tránh spam lặp lại." : "Use appropriate categories and post types. Avoid repetitive spam." },
-        { num: "03", title: isVi ? "Không chia sẻ hack, cheat & mã độc" : "No Hacks, Cheats or Malware", text: isVi ? "Nghiêm cấm chia sẻ phần mềm gian lận, hack tool, cracked game kèm mã độc hại." : "Do not share cheats, piracy links, malware, or game exploits." },
-        { num: "04", title: isVi ? "Cảnh báo Spoiler & nội dung nhạy cảm" : "Spoiler & Content Warnings", text: isVi ? "Sử dụng tag Spoiler cho cốt truyện mới và tuân thủ quy định độ tuổi của cộng đồng." : "Mark spoilers properly and follow community content guidelines." },
-        { num: "05", title: isVi ? "Không quảng cáo & bán hàng trái phép" : "No Unauthorized Ads", text: isVi ? "Không spam quảng cáo thương mại, link tiếp thị liên kết hoặc mua bán trái phép." : "No commercial advertising, affiliate links, or unauthorized trading." },
-        { num: "06", title: isVi ? "Tuân thủ hướng dẫn của Quản trị viên" : "Follow Moderator Decisions", text: isVi ? "Tôn trọng các quyết định điều hành và hướng dẫn từ đội ngũ quản trị viên." : "Respect decisions and moderation guidelines from community staff." },
-        { num: "07", title: isVi ? "Bảo vệ thông tin cá nhân" : "Protect Privacy", text: isVi ? "Không chia sẻ thông tin cá nhân (doxxing), số điện thoại, tài khoản của người khác." : "Do not share personal private info, phone numbers, or dox other members." },
-    ];
-
-    const formattedRules = useMemo(() => {
-        if (rules && rules.length > 0) {
-            return rules.map((r, idx) => {
-                const num = String(idx + 1).padStart(2, "0");
-                if (typeof r === "string") {
-                    return { num, text: r, title: undefined };
-                }
-                return {
-                    num: r.num || num,
-                    title: r.title,
-                    text: r.text || r.description || "",
-                };
-            });
-        }
-        return fallbackRules;
-    }, [rules, isVi]);
 
     const displayedRules = isRulesExpanded || formattedRules.length <= 5
         ? formattedRules

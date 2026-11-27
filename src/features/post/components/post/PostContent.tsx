@@ -33,9 +33,9 @@ export const PostContent = memo(({
     onCollapse,
 }: PostContentProps) => {
     const { t } = useTranslation();
-    if (!content) return null;
 
     const isLong = useMemo(() => {
+        if (!content) return false;
         const cleanLines = content
             .split(/\r?\n/)
             .filter((l) => l.trim().length > 0);
@@ -43,9 +43,12 @@ export const PostContent = memo(({
     }, [content]);
 
     const snippet = useMemo(() => {
+        if (!content) return "";
         if (!isLong) return content;
         return getFacebookSnippet(content, 220);
     }, [content, isLong]);
+
+    if (!content) return null;
 
     return (
         <div className="text-[14px] sm:text-[15px] leading-[1.45] text-text/90 font-normal break-words mb-3">

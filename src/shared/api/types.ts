@@ -1037,8 +1037,8 @@ export function mapGameDtoToGameData(dto: GameDto | UnifiedGameDetailDto | Recor
     const features: string[] = categories.map(c => c.description);
 
     // Resolve screenshots and screenshot items
-    let screenshots: string[] = [];
-    let screenshotItems: import("@/features/game/types").GameScreenshotItem[] = [];
+    const screenshots: string[] = [];
+    const screenshotItems: import("@/features/game/types").GameScreenshotItem[] = [];
     if (Array.isArray(raw.screenshots) && raw.screenshots.length > 0) {
         raw.screenshots.forEach((s, idx) => {
             if (typeof s === "string") {
@@ -1152,7 +1152,7 @@ export function mapGamePatchNoteDtoToGamePatchNote(dto: GamePatchNoteDto | Recor
         titleVi: (raw.titleVi as string) || undefined,
         summary: (raw.summary as string) || (raw.summaryVi as string) || "",
         summaryVi: (raw.summaryVi as string) || undefined,
-        type: ((raw.type as string)?.toLowerCase() as any) || "patch",
+        type: ((raw.type as string)?.toLowerCase() as import("@/features/game/types").GamePatchNote["type"]) || "patch",
         postId: typeof raw.postId === "number" ? raw.postId : undefined,
         date,
     };

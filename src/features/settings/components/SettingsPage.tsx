@@ -162,6 +162,21 @@ export function SettingsPage() {
         push: localNotificationOverrides.push ?? (userSettings?.notifications?.push ?? true),
     };
 
+    // Sync remote quickAccessSlugs into local temp selection when server data arrives
+    const remoteQuickAccessKey =
+        userSettings?.quickAccessSlugs &&
+        Array.isArray(userSettings.quickAccessSlugs) &&
+        userSettings.quickAccessSlugs.length > 0
+            ? JSON.stringify(userSettings.quickAccessSlugs)
+            : "";
+    const [prevRemoteQuickAccessKey, setPrevRemoteQuickAccessKey] = useState("");
+    if (remoteQuickAccessKey && remoteQuickAccessKey !== prevRemoteQuickAccessKey) {
+        setPrevRemoteQuickAccessKey(remoteQuickAccessKey);
+        if (userSettings?.quickAccessSlugs) {
+            setTempSelectedSlugs(userSettings.quickAccessSlugs);
+        }
+    }
+
     // Sync remote theme/language/quickAccessSlugs to Zustand store on load
     useEffect(() => {
         if (!userSettings) return;
@@ -179,7 +194,6 @@ export function SettingsPage() {
             const currentSlugs = useGameStore.getState().quickAccessSlugs;
             if (JSON.stringify(currentSlugs) !== JSON.stringify(userSettings.quickAccessSlugs)) {
                 setQuickAccessSlugs(userSettings.quickAccessSlugs);
-                setTempSelectedSlugs(userSettings.quickAccessSlugs);
             }
         }
     }, [userSettings, setQuickAccessSlugs]);
@@ -327,11 +341,14 @@ export function SettingsPage() {
     useEffect(() => {
         if (!isLoggedIn || activeTab !== "feedback") return;
         let cancelled = false;
-        setIsLoadingMyFeedbacks(true);
-        feedbackApi
-            .getMine({ page: 1, limit: 20 })
+        void Promise.resolve()
+            .then(() => {
+                if (cancelled) return null;
+                setIsLoadingMyFeedbacks(true);
+                return feedbackApi.getMine({ page: 1, limit: 20 });
+            })
             .then((res) => {
-                if (!cancelled && Array.isArray(res?.data)) {
+                if (!cancelled && res && Array.isArray(res.data)) {
                     setMyFeedbacks(res.data);
                 }
             })

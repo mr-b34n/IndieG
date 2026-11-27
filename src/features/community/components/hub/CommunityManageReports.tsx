@@ -64,7 +64,20 @@ export const CommunityManageReports = ({
     const profilesMap = useMemo(() => {
         const map = new Map<string, { name: string; username: string; avatar: string }>();
         if (!profilesData) return map;
-        const rawProfiles = Array.isArray(profilesData) ? profilesData : (profilesData as any)?.data || (profilesData as any)?.items || [];
+        interface RawProfile {
+            id?: string | number;
+            userId?: string | number;
+            displayName?: string;
+            name?: string;
+            username?: string;
+            avatarUrl?: string;
+            avatar?: string;
+        }
+        const rawProfiles: RawProfile[] = Array.isArray(profilesData)
+            ? (profilesData as RawProfile[])
+            : (profilesData as { data?: RawProfile[]; items?: RawProfile[] } | undefined)?.data
+              || (profilesData as { data?: RawProfile[]; items?: RawProfile[] } | undefined)?.items
+              || [];
         for (const p of rawProfiles) {
             const uid = String(p.id || p.userId || "");
             if (uid) {
@@ -79,11 +92,28 @@ export const CommunityManageReports = ({
     }, [profilesData]);
 
     const reports: ReportItem[] = useMemo(() => {
-        const items = extractReportList(reportsData);
+        interface RawReportRecord {
+            id: string;
+            communityId?: string;
+            reporterId?: string;
+            reporter?: { name?: string; username?: string };
+            targetType?: string;
+            targetId?: string;
+            postId?: string;
+            commentId?: string;
+            post?: { title?: string; content?: string };
+            comment?: { content?: string };
+            reason?: string;
+            status?: string;
+            createdAt?: string;
+            moderatorNote?: string;
+            resolutionNote?: string;
+        }
+        const items = extractReportList(reportsData) as RawReportRecord[];
         const filteredByCommunity = communityId
-            ? items.filter((r: any) => !r.communityId || r.communityId === communityId)
+            ? items.filter((r) => !r.communityId || r.communityId === communityId)
             : items;
-        return filteredByCommunity.map((r: any) => {
+        return filteredByCommunity.map((r) => {
             const reporterProfile = r.reporterId ? profilesMap.get(r.reporterId) : undefined;
             const reporterName = r.reporter?.name || r.reporter?.username || reporterProfile?.name || reporterProfile?.username || (r.reporterId ? `User (${r.reporterId.slice(0, 6)})` : (isVi ? "Người báo cáo" : "Reporter"));
             const reporterHandle = r.reporter?.username ? `@${r.reporter.username}` : reporterProfile?.username ? `@${reporterProfile.username}` : (r.reporterId ? `@user_${r.reporterId.slice(0, 6)}` : "@reporter");

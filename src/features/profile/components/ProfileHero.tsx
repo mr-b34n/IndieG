@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useRef, useState } from "react";
 import {
     Camera,
     Check,
@@ -119,11 +119,8 @@ export const ProfileHero = ({
 
     const [showFriendMenu, setShowFriendMenu] = useState(false);
     const [isEditingStatus, setIsEditingStatus] = useState(false);
-    const [coverLoadFailed, setCoverLoadFailed] = useState(false);
-
-    useEffect(() => {
-        setCoverLoadFailed(false);
-    }, [coverSrc]);
+    const [failedCoverSrc, setFailedCoverSrc] = useState<string | null>(null);
+    const coverLoadFailed = Boolean(coverSrc) && failedCoverSrc === coverSrc;
 
     const navigate = useNavigate();
     const user = useAuthStore((state) => state.user);
@@ -165,7 +162,7 @@ export const ProfileHero = ({
                     <img
                         src={coverSrc}
                         alt="Gamer Cover"
-                        onError={() => setCoverLoadFailed(true)}
+                        onError={() => setFailedCoverSrc(coverSrc || null)}
                         className="absolute inset-0 w-full h-full object-cover object-center"
                     />
                 ) : (

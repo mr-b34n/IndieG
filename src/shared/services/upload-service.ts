@@ -1,5 +1,5 @@
 import { processImagePipeline, type UploadType, type ProcessedImageResult } from '../utils/image-processor';
-import { getApiBaseUrl, buildSafeApiUrl, apiRequest, isApiEnabled } from '../api/client';
+import { getApiBaseUrl, apiRequest, isApiEnabled } from '../api/client';
 
 export interface UploadOptions {
     file: File;
@@ -45,13 +45,6 @@ export function getStoredToken(): string | null {
 }
 
 /**
- * Ghép URL endpoint an toàn với Backend Base URL, tránh double slash
- */
-function buildBackendUrl(endpointPath: string): string {
-    return buildSafeApiUrl(endpointPath);
-}
-
-/**
  * BƯỚC 1: Xin Presigned URL từ NestJS Backend (POST /storage/presigned-url)
  */
 interface PresignedUrlBackendResponse {
@@ -73,15 +66,7 @@ export async function requestPresignedUrl(
     payload: PresignedUrlPayload,
     token?: string | null
 ): Promise<PresignedUrlResponse> {
-
     const activeToken = token || getStoredToken();
-    const endpoint = buildBackendUrl('storage/presigned-url');
-
-    console.group('[Storage Pipeline] 📡 Bước 1: POST /storage/presigned-url');
-    console.log('Target URL:', endpoint);
-    console.log('Payload:', payload);
-    console.log('Token:', activeToken ? `${activeToken.substring(0, 15)}...` : '(Không có)');
-    console.groupEnd();
 
     const requestBody: Record<string, unknown> = {
         type: payload.type,
@@ -107,8 +92,6 @@ export async function requestPresignedUrl(
             { cause: fetchError }
         );
     }
-
-    console.log('[Storage Pipeline] ✅ Nhận Presigned URL từ Backend:', presignedData);
 
     const presignedUrl =
         presignedData.presignedUrl ||
@@ -138,10 +121,6 @@ export async function uploadToR2Bucket(presignedUrl: string, blob: Blob): Promis
     if (!isApiEnabled()) {
         return;
     }
-    console.group('[Storage Pipeline] ☁️ Bước 3: PUT lên Cloudflare R2');
-    console.log('R2 Presigned URL:', presignedUrl);
-    console.log('Blob size:', blob.size, 'bytes, type: image/webp');
-    console.groupEnd();
 
     let uploadR2Res: Response;
     try {
@@ -164,8 +143,6 @@ export async function uploadToR2Bucket(presignedUrl: string, blob: Blob): Promis
         console.error('[Storage Pipeline] ❌ Cloudflare R2 trả về mã lỗi:', uploadR2Res.status, uploadR2Res.statusText);
         throw new Error(`Upload trực tiếp lên Cloudflare R2 thất bại (${uploadR2Res.status} ${uploadR2Res.statusText}).`);
     }
-
-    console.log('[Storage Pipeline] ✅ Upload lên Cloudflare R2 thành công!');
 }
 
 /**
@@ -283,18 +260,12 @@ export async function confirmUploadWithBackend(
         }
     }
 
-    console.group(`[Storage Pipeline] 📝 Bước 4: Cập nhật Database: ${method} ${confirmPath}`);
-    console.log('Public URL:', publicUrl);
-    console.log('Payload:', bodyData);
-    console.groupEnd();
-
     try {
         const confirmData = await apiRequest<Record<string, unknown>>(confirmPath, {
             method,
             token: activeToken || undefined,
             body: bodyData,
         });
-        console.log('[Storage Pipeline] 🎉 Backend xác nhận thành công:', confirmData);
         return { fileKey: fileKeyOrUrl, ...confirmData };
     } catch (confError: unknown) {
         console.error('[Storage Pipeline] ❌ Lỗi xác nhận cập nhật với Backend:', confError);
@@ -336,9 +307,7 @@ export async function uploadImageToR2({
     );
 
     // BƯỚC 2: Xử lý nén ảnh trên Client (Resize / Crop / Convert to WebP)
-    console.log('[Storage Pipeline] 🎨 Bước 2: Nén ảnh Canvas sang WebP...');
     const processed: ProcessedImageResult = await processImagePipeline(file, type);
-    console.log(`[Storage Pipeline] ✅ Đã nén: ${file.size} bytes ➔ ${processed.blob.size} bytes (${processed.width}x${processed.height}px)`);
 
     // BƯỚC 3: Upload TRỰC TIẾP từ Browser -> Cloudflare R2 Bucket qua Presigned URL
     await uploadToR2Bucket(presigned.presignedUrl, processed.blob);
@@ -358,8 +327,6 @@ export async function uploadImageToR2({
         presigned.fileKey;
 
     const publicUrl = getPublicStorageUrl(String(rawUrlCandidate), presigned.presignedUrl);
-
-    console.log('[Storage Pipeline] 🌐 Public URL chuẩn bị cập nhật:', publicUrl);
 
     const confirmData = await confirmUploadWithBackend(
         type,

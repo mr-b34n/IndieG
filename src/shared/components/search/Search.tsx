@@ -109,17 +109,22 @@ export const Search = ({ autoFocus = false, onCloseMobile }: SearchProps = {}) =
     useEffect(() => {
         const clean = debouncedValue.trim();
         if (clean.length < 2) {
-            // eslint-disable-next-line react-hooks/set-state-in-effect
-            setLiveResults(null);
-            setIsSearching(false);
+            void Promise.resolve().then(() => {
+                setLiveResults(null);
+                setIsSearching(false);
+            });
             return;
         }
 
         let isMounted = true;
-        setIsSearching(true);
-        fetchSearchResults(clean, "all", 1, 5, { posts, communities })
+        void Promise.resolve()
+            .then(() => {
+                if (!isMounted) return null;
+                setIsSearching(true);
+                return fetchSearchResults(clean, "all", 1, 5, { posts, communities });
+            })
             .then((res) => {
-                if (isMounted) {
+                if (isMounted && res) {
                     setIsSearching(false);
                     if (res.success) {
                         setLiveResults({

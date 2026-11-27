@@ -26,26 +26,27 @@ function mapProfileToCandidate(p: UserProfileDto): MentionCandidate | null {
 }
 
 export function useMentionCandidates(query: string | null) {
-    const [candidates, setCandidates] = useState<MentionCandidate[]>([]);
-    const [loading, setLoading] = useState(false);
+    const [fetchResult, setFetchResult] = useState<{ query: string; items: MentionCandidate[] } | null>(null);
+
+    const normalized = query !== null ? query.trim().toLowerCase() : null;
 
     useEffect(() => {
-        if (query === null) {
-            setCandidates([]);
-            setLoading(false);
-            return;
-        }
-
-        const normalized = query.trim().toLowerCase();
-        const cached = candidateCache.get(normalized);
-        if (cached && Date.now() - cached.ts < CACHE_TTL_MS) {
-            setCandidates(cached.items);
-            setLoading(false);
+        if (normalized === null) {
             return;
         }
 
         let cancelled = false;
-        setLoading(true);
+        const cached = candidateCache.get(normalized);
+        if (cached && Date.now() - cached.ts < CACHE_TTL_MS) {
+            void Promise.resolve().then(() => {
+                if (!cancelled) {
+                    setFetchResult({ query: normalized, items: cached.items });
+                }
+            });
+            return () => {
+                cancelled = true;
+            };
+        }
 
         const timer = window.setTimeout(async () => {
             try {
@@ -61,11 +62,9 @@ export function useMentionCandidates(query: string | null) {
                     .slice(0, 6);
 
                 candidateCache.set(normalized, { items: mapped, ts: Date.now() });
-                setCandidates(mapped);
+                setFetchResult({ query: normalized, items: mapped });
             } catch {
-                if (!cancelled) setCandidates([]);
-            } finally {
-                if (!cancelled) setLoading(false);
+                if (!cancelled) setFetchResult({ query: normalized, items: [] });
             }
         }, normalized.length > 0 ? 180 : 60);
 
@@ -73,9 +72,16 @@ export function useMentionCandidates(query: string | null) {
             cancelled = true;
             window.clearTimeout(timer);
         };
-    }, [query]);
+    }, [normalized]);
 
-    return { candidates, loading };
+    if (normalized === null) {
+        return { candidates: [] as MentionCandidate[], loading: false };
+    }
+    const isResolved = fetchResult?.query === normalized;
+    return {
+        candidates: isResolved ? fetchResult.items : [],
+        loading: !isResolved,
+    };
 }
 
 interface MentionSuggestionsPopoverProps {

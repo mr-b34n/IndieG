@@ -38,7 +38,7 @@ export const BioEditor: React.FC<BioEditorProps> = ({
     placeholder = "Viết tiểu sử gaming của bạn (chọn văn bản để định dạng)...",
 }) => {
     // Current parsed document
-    const [doc, setDoc] = useState<BioDocument>(() => parseBio(value));
+    const [, setDoc] = useState<BioDocument>(() => parseBio(value));
     const [charCount, setCharCount] = useState<number>(() => getBioCharacterCount(parseBio(value)));
 
     // Ref to prevent self-triggered prop updates from resetting DOM innerHTML
@@ -55,20 +55,13 @@ export const BioEditor: React.FC<BioEditorProps> = ({
     const toolbarRef = useRef<HTMLDivElement>(null);
     const presetContainerRef = useRef<HTMLDivElement>(null);
 
-    // Track external value changes during render
+    // Track external value changes during render (pure state update, no ref/DOM access)
     const [prevValue, setPrevValue] = useState(value);
     if (value !== prevValue) {
         setPrevValue(value);
-        if (isSelfUpdatingRef.current) {
-            isSelfUpdatingRef.current = false;
-        } else {
-            const next = parseBio(value);
-            setDoc(next);
-            setCharCount(getBioCharacterCount(next));
-            if (editorRef.current) {
-                editorRef.current.innerHTML = bioDocumentToHtml(next);
-            }
-        }
+        const next = parseBio(value);
+        setDoc(next);
+        setCharCount(getBioCharacterCount(next));
     }
 
     // Floating contextual toolbar state
@@ -92,14 +85,24 @@ export const BioEditor: React.FC<BioEditorProps> = ({
 
     const isOverLimit = charCount > MAX_BIO_CHAR_LIMIT;
 
-    // Synchronize DOM with doc on initial mount
+    // Synchronize DOM with external value changes (skip self-triggered updates to preserve caret)
     const isFirstMount = useRef(true);
     useEffect(() => {
-        if (editorRef.current && isFirstMount.current) {
-            editorRef.current.innerHTML = bioDocumentToHtml(doc);
+        if (isFirstMount.current) {
             isFirstMount.current = false;
+            if (editorRef.current) {
+                editorRef.current.innerHTML = bioDocumentToHtml(parseBio(value));
+            }
+            return;
         }
-    }, [doc]);
+        if (isSelfUpdatingRef.current) {
+            isSelfUpdatingRef.current = false;
+            return;
+        }
+        if (editorRef.current) {
+            editorRef.current.innerHTML = bioDocumentToHtml(parseBio(value));
+        }
+    }, [value]);
 
     // Update active toolbar formatting from selection
     const updateActiveFormatStates = useCallback((currentDoc: BioDocument, offsets: SelectionOffsets) => {

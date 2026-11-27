@@ -56,7 +56,7 @@ export const GameDetail = ({ slug }: GameDetailProps) => {
 
     const patchNotesCount = Array.isArray(patchNotesData)
         ? patchNotesData.length
-        : (patchNotesData as any)?.total || 0;
+        : (patchNotesData as { total?: number } | undefined)?.total || 0;
 
     // 5. Construct merged GameData
     const localFallback = useMemo(() => fallbackGetGameBySlug(cleanSlug), [cleanSlug]);
@@ -110,10 +110,10 @@ export const GameDetail = ({ slug }: GameDetailProps) => {
     const requireVerifiedEmail = useAuthStore((state) => state.requireVerifiedEmail);
 
     const matchingCommunity = useMemo(() => {
-        const commId = game?.communityId ? String(game.communityId).toLowerCase() : "";
+        const commId = game.communityId ? String(game.communityId).toLowerCase() : "";
         const targetSlug = cleanSlug;
-        const gameSlugLower = (game?.slug || "").toLowerCase();
-        const targetName = (game?.name || "").toLowerCase();
+        const gameSlugLower = (game.slug || "").toLowerCase();
+        const targetName = (game.name || "").toLowerCase();
 
         return (
             communities.find((c) => {
@@ -129,7 +129,7 @@ export const GameDetail = ({ slug }: GameDetailProps) => {
                 return false;
             }) || null
         );
-    }, [communities, game?.communityId, game?.name, game?.slug, cleanSlug]);
+    }, [communities, game, cleanSlug]);
 
     const resolvedCommunityId = matchingCommunity ? String(matchingCommunity.id) : game?.communityId;
     const isCommunityJoined = resolvedCommunityId
@@ -171,20 +171,21 @@ export const GameDetail = ({ slug }: GameDetailProps) => {
     const { data: allGamesData } = useGamesQuery({ limit: 12 });
     const relatedGames = useMemo(() => {
         if (!game) return [];
-        const rawGames: any[] = Array.isArray(allGamesData)
-            ? allGamesData
-            : (allGamesData as any)?.items || [];
+        type RawGameRecord = Parameters<typeof mapGameDtoToGameData>[0] & { appid?: number | string; slug?: string };
+        const rawGames: RawGameRecord[] = Array.isArray(allGamesData)
+            ? (allGamesData as RawGameRecord[])
+            : ((allGamesData as { items?: RawGameRecord[] } | undefined)?.items || []);
         if (!rawGames.length) return [];
 
         const currentGenres = (game.genres || []).map((g) => g.toLowerCase());
 
         return rawGames
-            .filter((item: any) => {
+            .filter((item) => {
                 const sameAppid = effectiveAppid && String(item.appid) === String(effectiveAppid);
                 const sameSlug = cleanSlug && item.slug === cleanSlug;
                 return !sameAppid && !sameSlug;
             })
-            .map((item: any) => mapGameDtoToGameData(item))
+            .map((item) => mapGameDtoToGameData(item))
             .filter((item: GameData) => {
                 if (currentGenres.length === 0) return true;
                 return item.genres?.some((genre) => currentGenres.includes(genre.toLowerCase()));

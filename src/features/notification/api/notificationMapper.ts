@@ -8,7 +8,7 @@ export interface BackendNotificationDto {
   groupKey?: string | null;
   title?: string | null;
   content?: string | null;
-  data?: Record<string, any>;
+  data?: Record<string, unknown>;
   isRead: boolean;
   readAt?: string | null;
   createdAt: string;
@@ -26,10 +26,16 @@ export function mapBackendNotificationToItem(
 ): NotificationItem {
   const actorName = dto.actor?.name || dto.actor?.username || 'Ai đó';
   const data = dto.data || {};
+  const str = (v: unknown, fallback = ''): string =>
+    typeof v === 'string' && v.length > 0
+      ? v
+      : typeof v === 'number'
+        ? String(v)
+        : fallback;
   let title = dto.title || undefined;
   let message = dto.content || '';
-  let link = '/';
-  let type: NotificationType = 'system';
+  let link: string;
+  let type: NotificationType;
 
   switch (dto.type) {
     case 'POST_COMMENT':
@@ -37,28 +43,29 @@ export function mapBackendNotificationToItem(
       title = title || 'Bình luận mới';
       message =
         message ||
-        `${actorName} đã bình luận bài viết của bạn: "${data.snippet || ''}"`;
-      link = data.postId ? `/post/${data.postId}` : '/';
+        `${actorName} đã bình luận bài viết của bạn: "${str(data.snippet)}"`;
+      link = str(data.postId) ? `/post/${str(data.postId)}` : '/';
       break;
     case 'COMMENT_REPLY':
       type = 'reply';
       title = title || 'Phản hồi mới';
       message =
         message ||
-        `${actorName} đã trả lời bình luận của bạn: "${data.snippet || ''}"`;
-      link = data.postId ? `/post/${data.postId}` : '/';
+        `${actorName} đã trả lời bình luận của bạn: "${str(data.snippet)}"`;
+      link = str(data.postId) ? `/post/${str(data.postId)}` : '/';
       break;
     case 'USER_MENTION': {
       type = 'mention';
       const isPostMention = dto.entityType === 'POST' || data.source === 'post';
       title = title || 'Nhắc đến bạn';
-      const snippetSuffix = data.snippet ? `: "${data.snippet}"` : '';
+      const snippet = str(data.snippet);
+      const snippetSuffix = snippet ? `: "${snippet}"` : '';
       message =
         message ||
         (isPostMention
           ? `${actorName} đã nhắc đến bạn trong một bài viết${snippetSuffix}`
           : `${actorName} đã nhắc đến bạn trong một bình luận${snippetSuffix}`);
-      link = data.postId ? `/post/${data.postId}` : '/';
+      link = str(data.postId) ? `/post/${str(data.postId)}` : '/';
       break;
     }
     case 'FRIEND_REQUEST':
@@ -77,7 +84,7 @@ export function mapBackendNotificationToItem(
       type = 'community';
       title = title || 'Lưu bút mới';
       message =
-        message || `${actorName} đã ký lưu bút: "${data.snippet || ''}"`;
+        message || `${actorName} đã ký lưu bút: "${str(data.snippet)}"`;
       link = dto.actor?.username
         ? `/profile/${dto.actor.username}?tab=guestbook`
         : '/';
@@ -87,9 +94,9 @@ export function mapBackendNotificationToItem(
       title = title || 'Yêu cầu tham gia cộng đồng';
       message =
         message ||
-        `${actorName} muốn tham gia ${data.communityName || 'cộng đồng của bạn'}`;
-      link = data.communityId
-        ? `/community/${data.communityId}/manage`
+        `${actorName} muốn tham gia ${str(data.communityName, 'cộng đồng của bạn')}`;
+      link = str(data.communityId)
+        ? `/community/${str(data.communityId)}/manage`
         : '/community';
       break;
     case 'COMMUNITY_ROLE_CHANGED':
@@ -97,9 +104,9 @@ export function mapBackendNotificationToItem(
       title = title || 'Cập nhật vai trò';
       message =
         message ||
-        `Vai trò trong ${data.communityName || 'cộng đồng'} đổi thành ${data.newRole}`;
-      link = data.communityId
-        ? `/community/${data.communityId}`
+        `Vai trò trong ${str(data.communityName, 'cộng đồng')} đổi thành ${str(data.newRole)}`;
+      link = str(data.communityId)
+        ? `/community/${str(data.communityId)}`
         : '/community';
       break;
     case 'POST_LIKE':
@@ -108,8 +115,8 @@ export function mapBackendNotificationToItem(
       title = title || 'Lượt thích mới';
       message =
         message || `${actorName} đã thích bài viết của bạn`;
-      link = dto.entityId || data.postId
-        ? `/post/${dto.entityId || data.postId}`
+      link = dto.entityId || str(data.postId)
+        ? `/post/${dto.entityId || str(data.postId)}`
         : '/';
       break;
     case 'SYSTEM_ANNOUNCEMENT':
@@ -118,7 +125,7 @@ export function mapBackendNotificationToItem(
       title = title || 'Thông báo hệ thống';
       message =
         message || dto.content || 'Bạn có thông báo mới từ hệ thống Ludon';
-      link = data.link || '/';
+      link = str(data.link, '/');
       break;
   }
 

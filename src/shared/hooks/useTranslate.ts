@@ -1,12 +1,13 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { useCallback, useEffect, useState } from 'react';
 import { vi } from '../locales/vi';
 import { useThemeStore } from '../store/useThemeStore';
 
-const loadedDictionaries: Record<string, Record<string, any>> = { vi };
-let enLoadPromise: Promise<Record<string, any>> | null = null;
+type TranslationDict = Record<string, unknown>;
 
-function loadEnglishDictionary(): Promise<Record<string, any>> {
+const loadedDictionaries: Record<string, TranslationDict> = { vi };
+let enLoadPromise: Promise<TranslationDict> | null = null;
+
+function loadEnglishDictionary(): Promise<TranslationDict> {
     if (loadedDictionaries.en) return Promise.resolve(loadedDictionaries.en);
     if (!enLoadPromise) {
         enLoadPromise = import('../locales/en').then((mod) => {
@@ -17,18 +18,21 @@ function loadEnglishDictionary(): Promise<Record<string, any>> {
     return enLoadPromise;
 }
 
-function getValueFromDict(dict: Record<string, any> | undefined, keys: string[]): string | null {
-    let current: any = dict;
+function getValueFromDict(dict: TranslationDict | undefined, keys: string[]): string | null {
+    let current: unknown = dict;
     for (const key of keys) {
-        if (current && current[key] !== undefined) {
-            current = current[key];
-        } else if (current && typeof current === 'object') {
-            const lowerKey = key.toLowerCase();
-            const matchedKey = Object.keys(current).find((k) => k.toLowerCase() === lowerKey);
-            if (matchedKey && current[matchedKey] !== undefined) {
-                current = current[matchedKey];
+        if (current && typeof current === 'object') {
+            const obj = current as Record<string, unknown>;
+            if (obj[key] !== undefined) {
+                current = obj[key];
             } else {
-                return null;
+                const lowerKey = key.toLowerCase();
+                const matchedKey = Object.keys(obj).find((k) => k.toLowerCase() === lowerKey);
+                if (matchedKey && obj[matchedKey] !== undefined) {
+                    current = obj[matchedKey];
+                } else {
+                    return null;
+                }
             }
         } else {
             return null;
@@ -38,7 +42,7 @@ function getValueFromDict(dict: Record<string, any> | undefined, keys: string[])
 }
 
 /** Shared type for the `t()` translation function returned by useTranslation. */
-export type TranslateFn = (path: string, params?: Record<string, any>) => string;
+export type TranslateFn = (path: string, params?: Record<string, unknown>) => string;
 
 export const useTranslation = () => {
     const language = useThemeStore((state) => state.language);
@@ -68,7 +72,7 @@ export const useTranslation = () => {
             val = getValueFromDict(loadedDictionaries.vi, keys);
         }
 
-        const fallback = params?.defaultValue ?? path;
+        const fallback = typeof params?.defaultValue === 'string' ? params.defaultValue : path;
         let result = val ?? fallback;
 
         if (params) {

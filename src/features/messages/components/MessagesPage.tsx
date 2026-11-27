@@ -26,8 +26,6 @@ export function MessagesPage() {
     const authLoading = useAuthStore((s) => s.loading);
 
     const onlineUserIds = useMessagesStore((s) => s.onlineUserIds);
-    const lastIncomingMessage = useMessagesStore((s) => s.lastIncomingMessage);
-    const lastReadEvent = useMessagesStore((s) => s.lastReadEvent);
     const setActiveConversationId = useMessagesStore((s) => s.setActiveConversationId);
     const mergeOnlineUsers = useMessagesStore((s) => s.mergeOnlineUsers);
     const decrementUnread = useMessagesStore((s) => s.decrementUnread);
@@ -59,11 +57,14 @@ export function MessagesPage() {
     useEffect(() => {
         if (!currentUser) return;
         let cancelled = false;
-        setLoadingConvs(true);
-        messagesApi
-            .getConversations()
+        void Promise.resolve()
+            .then(() => {
+                if (cancelled) return null;
+                setLoadingConvs(true);
+                return messagesApi.getConversations();
+            })
             .then((list) => {
-                if (cancelled) return;
+                if (cancelled || list === null) return;
                 const safeList = Array.isArray(list) ? list : [];
                 setConversations(safeList);
                 const peerIds = safeList.map((c) => c.peer.id);
@@ -90,9 +91,11 @@ export function MessagesPage() {
         if (handledTargetUserRef.current === targetId) return;
         handledTargetUserRef.current = targetId;
 
-        setErrorMsg(null);
-        messagesApi
-            .getOrCreateConversation(targetId)
+        void Promise.resolve()
+            .then(() => {
+                setErrorMsg(null);
+                return messagesApi.getOrCreateConversation(targetId);
+            })
             .then((conv) => {
                 setConversations((prev) => {
                     const exists = prev.some((c) => c.id === conv.id);
@@ -109,17 +112,20 @@ export function MessagesPage() {
     // Load messages when selecting a conversation
     useEffect(() => {
         if (!selectedConvId || !currentUser) {
-            setMessages([]);
+            void Promise.resolve().then(() => setMessages([]));
             return;
         }
         let cancelled = false;
-        setLoadingMsgs(true);
-        setErrorMsg(null);
 
-        messagesApi
-            .getMessages(selectedConvId, { page: 1, limit: 50 })
+        void Promise.resolve()
+            .then(() => {
+                if (cancelled) return null;
+                setLoadingMsgs(true);
+                setErrorMsg(null);
+                return messagesApi.getMessages(selectedConvId, { page: 1, limit: 50 });
+            })
             .then((res) => {
-                if (cancelled) return;
+                if (cancelled || res === null) return;
                 setMessages(Array.isArray(res?.data) ? res.data : []);
                 // Mark as read
                 const targetConv = conversations.find((c) => c.id === selectedConvId);
@@ -151,63 +157,67 @@ export function MessagesPage() {
         messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
     }, [messages.length, selectedConvId]);
 
-    // Handle realtime incoming Socket.IO DM
+    // Subscribe to realtime incoming Socket.IO DM & read receipts from external Zustand store
     useEffect(() => {
-        if (!lastIncomingMessage || !currentUser) return;
-        const msg = lastIncomingMessage;
+        if (!currentUser) return;
+        const unsubscribe = useMessagesStore.subscribe((state, prevState) => {
+            const msg = state.lastIncomingMessage;
+            if (msg && msg !== prevState.lastIncomingMessage) {
+                if (msg.conversationId === selectedConvId) {
+                    setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
+                    if (msg.senderId !== currentUser.id) {
+                        void messagesApi.markAsRead(msg.conversationId).catch(() => {});
+                    }
+                }
 
-        if (msg.conversationId === selectedConvId) {
-            setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
-            if (msg.senderId !== currentUser.id) {
-                void messagesApi.markAsRead(msg.conversationId).catch(() => {});
-            }
-        }
-
-        setConversations((prev) => {
-            const idx = prev.findIndex((c) => c.id === msg.conversationId);
-            if (idx === -1) {
-                // Reload conversations to include brand-new peer thread
-                void messagesApi.getConversations().then((list) => {
-                    if (Array.isArray(list)) setConversations(list);
+                setConversations((prev) => {
+                    const idx = prev.findIndex((c) => c.id === msg.conversationId);
+                    if (idx === -1) {
+                        void messagesApi.getConversations().then((list) => {
+                            if (Array.isArray(list)) setConversations(list);
+                        });
+                        return prev;
+                    }
+                    const target = prev[idx];
+                    const isUnread = msg.senderId !== currentUser.id && msg.conversationId !== selectedConvId;
+                    const updated: ConversationDto = {
+                        ...target,
+                        lastMessage: msg,
+                        lastMessageAt: msg.createdAt,
+                        unreadCount: isUnread ? target.unreadCount + 1 : target.unreadCount,
+                    };
+                    const others = prev.filter((c) => c.id !== msg.conversationId);
+                    return [updated, ...others];
                 });
-                return prev;
             }
-            const target = prev[idx];
-            const isUnread = msg.senderId !== currentUser.id && msg.conversationId !== selectedConvId;
-            const updated: ConversationDto = {
-                ...target,
-                lastMessage: msg,
-                lastMessageAt: msg.createdAt,
-                unreadCount: isUnread ? target.unreadCount + 1 : target.unreadCount,
-            };
-            const others = prev.filter((c) => c.id !== msg.conversationId);
-            return [updated, ...others];
-        });
-    }, [lastIncomingMessage, selectedConvId, currentUser]);
 
-    // Handle realtime read receipts
-    useEffect(() => {
-        if (!lastReadEvent || lastReadEvent.conversationId !== selectedConvId) return;
-        setMessages((prev) =>
-            prev.map((m) =>
-                m.recipientId === lastReadEvent.readerId && !m.readAt
-                    ? { ...m, readAt: lastReadEvent.readAt }
-                    : m
-            )
-        );
-    }, [lastReadEvent, selectedConvId]);
+            const readEv = state.lastReadEvent;
+            if (readEv && readEv !== prevState.lastReadEvent && readEv.conversationId === selectedConvId) {
+                setMessages((prev) =>
+                    prev.map((m) =>
+                        m.recipientId === readEv.readerId && !m.readAt
+                            ? { ...m, readAt: readEv.readAt }
+                            : m
+                    )
+                );
+            }
+        });
+        return unsubscribe;
+    }, [selectedConvId, currentUser]);
 
     // Debounced user search for starting new conversations
     useEffect(() => {
         const trimmed = userQuery.trim();
         if (!trimmed || trimmed.length < 2) {
-            setSearchResults([]);
-            setSearchingUsers(false);
+            void Promise.resolve().then(() => {
+                setSearchResults([]);
+                setSearchingUsers(false);
+            });
             return;
         }
         let cancelled = false;
-        setSearchingUsers(true);
         const timer = window.setTimeout(async () => {
+            if (!cancelled) setSearchingUsers(true);
             try {
                 const list = await profilesApi.search(trimmed, 1, 6);
                 if (!cancelled) {

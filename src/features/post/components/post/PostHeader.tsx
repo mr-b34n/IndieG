@@ -50,7 +50,6 @@ export const PostHeader = memo(({
     authorUsername,
     authorAvatar,
     postCommunity,
-    gameTag: _gameTag,
     timeAgo,
     onAuthorClick,
     onCommunityClick,
@@ -70,7 +69,6 @@ export const PostHeader = memo(({
     pinned = false,
     onTogglePin,
     t,
-    language: _language,
 }: PostHeaderProps) => {
     return (
         <div className="flex flex-row items-center justify-between gap-3 mb-3">

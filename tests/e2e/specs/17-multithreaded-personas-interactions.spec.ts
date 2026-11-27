@@ -1,4 +1,4 @@
-import { test, expect, type Browser, type BrowserContext, type Page, type Locator } from '@playwright/test';
+import { test, expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
 
 /**
  * ============================================================================
@@ -202,7 +202,7 @@ test.describe('⚡ MULTI-THREADED TESTING: POST / COMMENT / VOTE ĐA NHÂN CÁCH
     }
 
     // Chạy song song 2 luồng đăng bài đồng thời
-    const [alexResult, walterResult] = await Promise.all([
+    const [alexResult] = await Promise.all([
       createPostFlow(
         PERSONAS.alex,
         alexPage,

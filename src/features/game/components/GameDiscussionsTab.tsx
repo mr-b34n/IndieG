@@ -3,12 +3,12 @@ import { AppIcon as FontAwesomeIcon } from "@/shared/components/ui/Icon";
 import { ArrowRight as faArrowRight, Plus as faPlus, Chats as faComments } from "@phosphor-icons/react";
 import { useNavigate } from "@tanstack/react-router";
 import { useTranslation } from "@/shared/hooks/useTranslate";
-import { Post } from "@/features/post";
+import { Post, type PostData } from "@/features/post";
 import { type GameData } from "../types";
 
 interface GameDiscussionsTabProps {
     game: GameData;
-    posts: any[];
+    posts: PostData[];
     communityId?: string | number | null;
     onViewCommunityFeed?: () => void;
 }

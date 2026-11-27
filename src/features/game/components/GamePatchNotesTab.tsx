@@ -17,24 +17,27 @@ export const GamePatchNotesTab: React.FC<GamePatchNotesTabProps> = ({ game, game
     const isVietnamese = lang === "vi";
     const navigate = useNavigate();
 
-    const [selectedType, setSelectedType] = useState<string>("all");
+    const [selectedType, setSelectedType] = useState<"all" | "major" | "patch" | "hotfix" | "event">("all");
 
     // Fetch patch notes from backend
     const { data: remotePatchNotesData, isLoading } = useGamePatchNotesQuery(
         gameAppid,
         {
-            type: selectedType !== "all" ? (selectedType as any) : undefined,
+            type: selectedType !== "all" ? selectedType : undefined,
             limit: 50,
         }
     );
 
     const patchNotes: GamePatchNote[] = useMemo(() => {
-        const rawList = Array.isArray(remotePatchNotesData)
-            ? remotePatchNotesData
-            : (remotePatchNotesData as any)?.data || (remotePatchNotesData as any)?.items || [];
+        type RawPatchNote = Parameters<typeof mapGamePatchNoteDtoToGamePatchNote>[0];
+        const rawList: RawPatchNote[] = Array.isArray(remotePatchNotesData)
+            ? (remotePatchNotesData as RawPatchNote[])
+            : (remotePatchNotesData as { data?: RawPatchNote[]; items?: RawPatchNote[] } | undefined)?.data
+              || (remotePatchNotesData as { data?: RawPatchNote[]; items?: RawPatchNote[] } | undefined)?.items
+              || [];
 
         if (rawList.length > 0) {
-            return rawList.map((n: any) => mapGamePatchNoteDtoToGamePatchNote(n));
+            return rawList.map((n) => mapGamePatchNoteDtoToGamePatchNote(n));
         }
 
         if (game.patchNotes && game.patchNotes.length > 0) {
@@ -50,7 +53,7 @@ export const GamePatchNotesTab: React.FC<GamePatchNotesTabProps> = ({ game, game
         { id: "patch", label: isVietnamese ? "Bản vá (Patch)" : "Patch" },
         { id: "hotfix", label: isVietnamese ? "Sửa nhanh (Hotfix)" : "Hotfix" },
         { id: "event", label: isVietnamese ? "Sự kiện" : "Event" },
-    ];
+    ] as const;
 
     const getTypeBadgeStyle = (type: string) => {
         switch (type.toLowerCase()) {

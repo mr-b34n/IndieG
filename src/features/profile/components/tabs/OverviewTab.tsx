@@ -33,8 +33,6 @@ interface OverviewTabProps {
 
 export const OverviewTab = ({
     identity,
-    games: _games = [],
-    isLoadingGames: _isLoadingGames = false,
     reputations = [],
     communities = [],
     isLoadingCommunities = false,

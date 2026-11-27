@@ -257,15 +257,15 @@ const CommentItem = ({
     const [likeCount, setLikeCount] = useState(comment.upvotes ?? comment.likes ?? 0);
     const [downvoteCount, setDownvoteCount] = useState(comment.downvotes ?? 0);
 
-    useEffect(() => {
+    const voteSyncSig = `${comment.userVote}:${comment.upvotes}:${comment.downvotes}:${comment.likes}`;
+    const [prevVoteSyncSig, setPrevVoteSyncSig] = useState(voteSyncSig);
+    if (voteSyncSig !== prevVoteSyncSig) {
+        setPrevVoteSyncSig(voteSyncSig);
         setLiked(comment.userVote === 1);
         setDownvoted(comment.userVote === -1);
-    }, [comment.userVote]);
-
-    useEffect(() => {
         setLikeCount(comment.upvotes ?? comment.likes ?? 0);
         setDownvoteCount(comment.downvotes ?? 0);
-    }, [comment.upvotes, comment.downvotes, comment.likes]);
+    }
 
     const [isReplying, setIsReplying] = useState(false);
     const [replyText, setReplyText] = useState("");
@@ -342,7 +342,7 @@ const CommentItem = ({
             setLikeCount((prev) => Math.max(0, prev - 1));
             try {
                 await votesApi.deleteVoteComment(commentId);
-            } catch (err) {
+            } catch {
                 setLiked(true);
                 setLikeCount((prev) => prev + 1);
             }
@@ -356,7 +356,7 @@ const CommentItem = ({
             }
             try {
                 await votesApi.voteComment(commentId, 1);
-            } catch (err) {
+            } catch {
                 setLiked(false);
                 setLikeCount((prev) => Math.max(0, prev - 1));
                 if (wasDownvoted) {
@@ -379,7 +379,7 @@ const CommentItem = ({
             setDownvoteCount((prev) => Math.max(0, prev - 1));
             try {
                 await votesApi.deleteVoteComment(commentId);
-            } catch (err) {
+            } catch {
                 setDownvoted(true);
                 setDownvoteCount((prev) => prev + 1);
             }
@@ -393,7 +393,7 @@ const CommentItem = ({
             }
             try {
                 await votesApi.voteComment(commentId, -1);
-            } catch (err) {
+            } catch {
                 setDownvoted(false);
                 setDownvoteCount((prev) => Math.max(0, prev - 1));
                 if (wasLiked) {
@@ -408,9 +408,12 @@ const CommentItem = ({
     const replyHandle = comment.authorUsername || comment.author;
     const mentionPrefix = depth >= 1 ? `@${replyHandle}` : "";
 
-    useEffect(() => {
+    const replyMentionResetKey = `${replyMention?.query ?? ""}:${replyMentionCandidates.length}`;
+    const [prevReplyMentionResetKey, setPrevReplyMentionResetKey] = useState(replyMentionResetKey);
+    if (replyMentionResetKey !== prevReplyMentionResetKey) {
+        setPrevReplyMentionResetKey(replyMentionResetKey);
         setReplyMentionIdx(0);
-    }, [replyMention?.query, replyMentionCandidates.length]);
+    }
 
     const handleSelectReplyMention = (candidate: MentionCandidate) => {
         if (!replyMention) return;
@@ -1179,24 +1182,22 @@ export const CommentSection = ({ postId }: CommentSectionProps) => {
 
     const setComments = setUserComments;
 
-    const displayedOrderRef = useRef<Array<string | number>>([]);
-    const lastSortByRef = useRef(sortBy);
-    const lastPostIdRef = useRef(postId);
+    const [orderState, setOrderState] = useState<{
+        ids: Array<string | number>;
+        sortBy: typeof sortBy;
+        postId: string | number;
+    }>({ ids: [], sortBy, postId });
 
     const displayedComments = useMemo(() => {
-        const isReset = lastSortByRef.current !== sortBy || lastPostIdRef.current !== postId;
+        const isReset = orderState.sortBy !== sortBy || orderState.postId !== postId;
         if (isReset) {
-            lastSortByRef.current = sortBy;
-            lastPostIdRef.current = postId;
-            const fullSorted = sortComments(comments, sortBy);
-            displayedOrderRef.current = fullSorted.map((c) => c.id);
-            return fullSorted;
+            return sortComments(comments, sortBy);
         }
 
         const currentMap = new Map(comments.map((c) => [String(c.id), c]));
         const preserved: CommentData[] = [];
 
-        for (const id of displayedOrderRef.current) {
+        for (const id of orderState.ids) {
             const item = currentMap.get(String(id));
             if (item) {
                 preserved.push(item);
@@ -1211,16 +1212,25 @@ export const CommentSection = ({ postId }: CommentSectionProps) => {
         const combined = [...preserved, ...newComments];
         const pinnedList = combined.filter((c) => c.pinned);
         const unpinnedList = combined.filter((c) => !c.pinned);
-        const finalResult = [...pinnedList, ...unpinnedList];
-        displayedOrderRef.current = finalResult.map((c) => c.id);
-        return finalResult;
-    }, [comments, sortBy, postId]);
+        return [...pinnedList, ...unpinnedList];
+    }, [comments, sortBy, postId, orderState]);
 
+    const nextDisplayedIds = displayedComments.map((c) => c.id);
+    const hasOrderChanged =
+        orderState.sortBy !== sortBy ||
+        orderState.postId !== postId ||
+        nextDisplayedIds.length !== orderState.ids.length ||
+        nextDisplayedIds.some((id, idx) => String(id) !== String(orderState.ids[idx]));
+    if (hasOrderChanged) {
+        setOrderState({ ids: nextDisplayedIds, sortBy, postId });
+    }
 
-
-    useEffect(() => {
+    const mainMentionResetKey = `${mainMention?.query ?? ""}:${mainMentionCandidates.length}`;
+    const [prevMainMentionResetKey, setPrevMainMentionResetKey] = useState(mainMentionResetKey);
+    if (mainMentionResetKey !== prevMainMentionResetKey) {
+        setPrevMainMentionResetKey(mainMentionResetKey);
         setMainMentionIdx(0);
-    }, [mainMention?.query, mainMentionCandidates.length]);
+    }
 
     const handleSelectMainMention = (candidate: MentionCandidate) => {
         if (!mainMention) return;
@@ -1333,7 +1343,10 @@ export const CommentSection = ({ postId }: CommentSectionProps) => {
             });
             if (createdRes && (createdRes.id || (createdRes as unknown as { _id?: string })._id)) {
                 const realId = createdRes.id || (createdRes as unknown as { _id?: string })._id!;
-                displayedOrderRef.current = displayedOrderRef.current.map((id) => (String(id) === String(tempId) ? realId : id));
+                setOrderState((prev) => ({
+                    ...prev,
+                    ids: prev.ids.map((id) => (String(id) === String(tempId) ? realId : id)),
+                }));
                 setComments((prev) =>
                     prev.map((c) => (c.id === tempId ? { ...c, id: realId, createdAt: createdRes.createdAt } : c))
                 );

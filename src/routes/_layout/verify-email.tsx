@@ -34,6 +34,14 @@ function VerifyEmailRoutePage() {
     const [updatedEmail, setUpdatedEmail] = useState<string | null>(null);
 
     const token = searchParams.token?.trim();
+    const effectiveStatus: "verifying" | "success" | "error" = !token
+        ? "error"
+        : !isEmailChangeMode && isUserVerified
+          ? "success"
+          : status;
+    const effectiveErrorMsg = !token
+        ? t("auth.verifyEmailTokenNotFound", { defaultValue: "Không tìm thấy token xác thực trong liên kết." })
+        : errorMsg;
     const isMountedRef = useRef(true);
     const requestedTokenRef = useRef<string | null>(null);
 
@@ -46,14 +54,11 @@ function VerifyEmailRoutePage() {
 
     useEffect(() => {
         if (!token) {
-            setStatus("error");
-            setErrorMsg(t("auth.verifyEmailTokenNotFound", { defaultValue: "Không tìm thấy token xác thực trong liên kết." }));
             return;
         }
 
         // If verifying registration email and current logged-in user is already verified
         if (!isEmailChangeMode && isUserVerified) {
-            setStatus("success");
             return;
         }
 
@@ -116,7 +121,7 @@ function VerifyEmailRoutePage() {
                     <FontAwesomeIcon icon={faShieldHalved} />
                 </div>
 
-                {status === "verifying" && (
+                {effectiveStatus === "verifying" && (
                     <div className="space-y-2">
                         <h2 className="text-xl font-black text-text uppercase tracking-tight">
                             {t("auth.verifyEmailPageTitle", { defaultValue: "Đang xác minh email..." })}
@@ -128,7 +133,7 @@ function VerifyEmailRoutePage() {
                     </div>
                 )}
 
-                {status === "success" && (
+                {effectiveStatus === "success" && (
                     <div className="space-y-4 animate-fade-in">
                         <div className="text-emerald-400 text-4xl">
                             <FontAwesomeIcon icon={faCheckCircle} />
@@ -164,7 +169,7 @@ function VerifyEmailRoutePage() {
                     </div>
                 )}
 
-                {status === "error" && (
+                {effectiveStatus === "error" && (
                     <div className="space-y-4 animate-fade-in">
                         <div className="text-rose-400 text-4xl">
                             <FontAwesomeIcon icon={faCircleXmark} />
@@ -173,7 +178,7 @@ function VerifyEmailRoutePage() {
                             <h2 className="text-xl font-black text-text uppercase tracking-tight">
                                 {t("auth.verifyEmailFailedTitle", { defaultValue: "Xác minh không thành công" })}
                             </h2>
-                            <p className="text-xs text-rose-300 mt-1">{errorMsg}</p>
+                            <p className="text-xs text-rose-300 mt-1">{effectiveErrorMsg}</p>
                         </div>
                         <button
                             type="button"

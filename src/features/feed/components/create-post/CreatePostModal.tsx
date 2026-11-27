@@ -91,41 +91,37 @@ export const CreatePostModal = ({
     const [submitAttempted, setSubmitAttempted] = useState(false);
 
     const imageInputRef = useRef<HTMLInputElement>(null);
-    const hasRestoredDraftRef = useRef(false);
     const userId = user?.id ? String(user.id) : undefined;
 
-    // Sync effective community ID
-    useEffect(() => {
+    // Sync effective community ID when default prop/store changes
+    const [prevDefaultCommunityId, setPrevDefaultCommunityId] = useState(effectiveDefaultCommunityId);
+    if (effectiveDefaultCommunityId !== prevDefaultCommunityId) {
+        setPrevDefaultCommunityId(effectiveDefaultCommunityId);
         if (effectiveDefaultCommunityId !== null && effectiveDefaultCommunityId !== undefined) {
             setCommunityId(effectiveDefaultCommunityId);
         }
-    }, [effectiveDefaultCommunityId]);
+    }
 
     // Restore user's localStorage post draft when modal opens (if no explicit initial content)
-    useEffect(() => {
-        if (!isVisible) {
-            hasRestoredDraftRef.current = false;
-            return;
-        }
-        if (hasRestoredDraftRef.current) return;
-        hasRestoredDraftRef.current = true;
-
-        if (!userId || initialTitle || initialContent) return;
-
-        const saved = loadPostDraft(userId);
-        if (saved) {
-            setTitle(saved.title);
-            setContent(saved.content);
-            setTags(saved.tags);
-            if (saved.communityId !== null && !effectiveDefaultCommunityId) {
-                setCommunityId(saved.communityId);
+    const [prevIsVisible, setPrevIsVisible] = useState(false);
+    if (isVisible !== prevIsVisible) {
+        setPrevIsVisible(isVisible);
+        if (isVisible && userId && !initialTitle && !initialContent) {
+            const saved = loadPostDraft(userId);
+            if (saved) {
+                setTitle(saved.title);
+                setContent(saved.content);
+                setTags(saved.tags);
+                if (saved.communityId !== null && !effectiveDefaultCommunityId) {
+                    setCommunityId(saved.communityId);
+                }
+                setAllowComments(saved.allowComments);
+                setPinned(saved.pinned);
+                setIsSpoiler(saved.isSpoiler);
+                setIsNsfw(saved.isNsfw);
             }
-            setAllowComments(saved.allowComments);
-            setPinned(saved.pinned);
-            setIsSpoiler(saved.isSpoiler);
-            setIsNsfw(saved.isNsfw);
         }
-    }, [isVisible, userId, initialTitle, initialContent, effectiveDefaultCommunityId]);
+    }
 
     const hasDraftContent = useMemo(
         () => hasPostDraftContent({ title, content, tags }),
@@ -134,7 +130,7 @@ export const CreatePostModal = ({
 
     // Debounced auto-save of user's post draft to localStorage
     useEffect(() => {
-        if (!isVisible || !hasRestoredDraftRef.current || !userId) return;
+        if (!isVisible || !userId) return;
 
         const timer = window.setTimeout(() => {
             savePostDraft(userId, {
@@ -153,7 +149,9 @@ export const CreatePostModal = ({
     }, [isVisible, userId, title, content, tags, communityId, allowComments, pinned, isSpoiler, isNsfw]);
 
     const attachmentsRef = useRef<EditableAttachment[]>(attachments);
-    attachmentsRef.current = attachments;
+    useEffect(() => {
+        attachmentsRef.current = attachments;
+    }, [attachments]);
 
     // Revoke any remaining blob: object URLs on unmount to prevent browser RAM leaks
     useEffect(() => {
@@ -321,7 +319,7 @@ export const CreatePostModal = ({
                             allowComments,
                         });
                         if (created) {
-                            addPost(created as any);
+                            addPost(created as unknown as PostDataWithSettings);
                         } else {
                             addPost(newPost);
                         }

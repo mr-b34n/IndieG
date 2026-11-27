@@ -158,11 +158,17 @@ export function AdminDashboardPage() {
 
     useEffect(() => {
         if (!isAdmin) return;
-        setGlobalMsg(null);
-        if (activeTab === "reports") void loadReports();
-        if (activeTab === "feedback") void loadFeedbacks();
-        if (activeTab === "users") void loadUsers();
-        if (activeTab === "communities") void loadCommunities();
+        let cancelled = false;
+        void Promise.resolve().then(() => {
+            if (cancelled) return;
+            if (activeTab === "reports") void loadReports();
+            if (activeTab === "feedback") void loadFeedbacks();
+            if (activeTab === "users") void loadUsers();
+            if (activeTab === "communities") void loadCommunities();
+        });
+        return () => {
+            cancelled = true;
+        };
     }, [isAdmin, activeTab, loadReports, loadFeedbacks, loadUsers, loadCommunities]);
 
     const handleResolveReport = async (id: string, status: "resolved" | "dismissed") => {
@@ -289,7 +295,10 @@ export function AdminDashboardPage() {
                         <button
                             key={tab.id}
                             type="button"
-                            onClick={() => setActiveTab(tab.id)}
+                            onClick={() => {
+                                setGlobalMsg(null);
+                                setActiveTab(tab.id);
+                            }}
                             className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-colors cursor-pointer ${
                                 active
                                     ? "bg-primary text-white shadow-sm"

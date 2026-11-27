@@ -1,5 +1,5 @@
 import { useTranslation } from "@/shared/hooks/useTranslate";
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { AppIcon as FontAwesomeIcon } from "@/shared/components/ui/Icon";
 import { ArrowUp as faArrowUp, ArrowDown as faArrowDown, NotePencil as faPenToSquare, Trash as faTrashCan, Plus as faPlus, Check as faCheck, X as faXmark, CheckCircle as faCircleCheck, Info as faCircleInfo, FloppyDisk as faFloppyDisk, CircleNotch as faSpinner } from "@phosphor-icons/react";
 import { useUpdateCommunityMutation } from "@/shared/api/useQueries";
@@ -71,12 +71,13 @@ export const CommunityManageRules = ({
     };
 
     const [rules, setRules] = useState<CommunityRule[]>(parseInitialRules);
-
-    useEffect(() => {
+    const [prevInitialRules, setPrevInitialRules] = useState(initialRules);
+    if (initialRules !== prevInitialRules) {
+        setPrevInitialRules(initialRules);
         if (initialRules) {
             setRules(parseInitialRules());
         }
-    }, [initialRules]);
+    }
 
     // Inline edit state
     const [editingRuleId, setEditingRuleId] = useState<string | null>(null);

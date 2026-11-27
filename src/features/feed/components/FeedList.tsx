@@ -136,10 +136,11 @@ export const FeedList = () => {
     }, []);
 
     // Flatten remote posts across all loaded pages
+    const infinitePages = infinitePostsData?.pages;
     const remotePosts = useMemo(() => {
-        if (!infinitePostsData?.pages) return [];
-        return infinitePostsData.pages.flatMap((page) => extractPostList(page));
-    }, [infinitePostsData?.pages]);
+        if (!infinitePages) return [];
+        return infinitePages.flatMap((page) => extractPostList(page));
+    }, [infinitePages]);
 
     // Track locally created posts that may not be in remote response yet
     const localPendingPosts = useMemo(() => {
