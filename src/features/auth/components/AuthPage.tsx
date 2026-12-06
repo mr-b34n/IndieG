@@ -205,8 +205,6 @@ export const AuthPage = () => {
             email: formData.email,
             username: emailName,
             name: emailName,
-            avatar_url: "https://images.unsplash.com/photo-1566492031773-4f4e44671857?w=150&auto=format&fit=crop&q=80",
-            avatarUrl: "https://images.unsplash.com/photo-1566492031773-4f4e44671857?w=150&auto=format&fit=crop&q=80",
             role: "user",
             isVerified: true,
         };
@@ -290,8 +288,6 @@ export const AuthPage = () => {
             email: formData.email,
             username: emailName,
             name: emailName,
-            avatar_url: "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150&auto=format&fit=crop&q=80",
-            avatarUrl: "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150&auto=format&fit=crop&q=80",
             role: "user",
             isVerified: true,
         };
