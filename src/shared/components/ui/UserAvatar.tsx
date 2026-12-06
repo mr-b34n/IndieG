@@ -23,7 +23,6 @@ export const UserAvatar: React.FC<UserAvatarProps> = ({
     name,
     alt,
     className = "w-9 h-9",
-    textClassName = "text-xs",
     loading = "lazy",
     onClick,
 }) => {
