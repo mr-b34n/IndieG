@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { cn } from "@/shared/utils/cn";
 import { useTranslation } from "@/shared/hooks/useTranslate";
-import { getInitialLetter, isRealAvatarUrl, getAvatarTintClass } from "./avatarUtils";
+import { isRealAvatarUrl } from "./avatarUtils";
 
 export interface UserAvatarProps {
     src?: string | null;
@@ -48,18 +48,13 @@ export const UserAvatar: React.FC<UserAvatarProps> = ({
     }
 
     return (
-        <div
-            role="img"
-            aria-label={resolvedAlt}
+        <img
+            src="/avatar_default.png"
+            alt={resolvedAlt}
+            loading={loading}
+            decoding="async"
             onClick={onClick}
-            className={cn(
-                "rounded-full shrink-0 inline-flex items-center justify-center font-bold uppercase select-none",
-                getAvatarTintClass(displayName),
-                className,
-                textClassName
-            )}
-        >
-            {getInitialLetter(displayName)}
-        </div>
+            className={cn("rounded-full object-cover shrink-0", className)}
+        />
     );
 };
