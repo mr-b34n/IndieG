@@ -1,16 +1,17 @@
-import React, { useState } from "react";
+import React, { useCallback, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useAuthStore } from "@/features/auth/store/useAuthStore";
+import { translate } from "@/shared/hooks/useTranslate";
+import { toast } from "@/shared/store/useToastStore";
 import { usePostsStore } from "../store/usePostsStore";
 import { usePostVoteInteraction } from "../api/interaction-api";
 import { type PostData } from "../types";
 
 export interface UsePostVoteOptions {
     post: PostData;
-    onEdit?: (id: string | number, data: Partial<PostData>) => void;
 }
 
-export function usePostVote({ post, onEdit }: UsePostVoteOptions) {
+export function usePostVote({ post }: UsePostVoteOptions) {
     const navigate = useNavigate();
     const user = useAuthStore((state) => state.user);
     const isLoggedIn = !!user;
@@ -24,91 +25,54 @@ export function usePostVote({ post, onEdit }: UsePostVoteOptions) {
         downvotes: number;
     } | null>(null);
 
-    const currentVoteType = (localVoteOverride && String(localVoteOverride.postId) === String(post.id))
-        ? localVoteOverride.voteType
-        : (post.currentUserVoteType ?? 0);
-
-    const upvoteCount = (localVoteOverride && String(localVoteOverride.postId) === String(post.id))
-        ? localVoteOverride.upvotes
-        : (post.upvotes ?? post.likes ?? 0);
-
-    const downvoteCount = (localVoteOverride && String(localVoteOverride.postId) === String(post.id))
-        ? localVoteOverride.downvotes
-        : (post.downvotes ?? 0);
+    const hasLocalOverride = Boolean(localVoteOverride && String(localVoteOverride.postId) === String(post.id));
+    const currentVoteType = hasLocalOverride ? localVoteOverride!.voteType : (post.currentUserVoteType ?? 0);
+    const upvoteCount = hasLocalOverride ? localVoteOverride!.upvotes : (post.upvotes ?? post.likes ?? 0);
+    const downvoteCount = hasLocalOverride ? localVoteOverride!.downvotes : (post.downvotes ?? 0);
 
     const isLiked = currentVoteType === 1;
     const isDownvoted = currentVoteType === -1;
     const score = upvoteCount - downvoteCount;
+    const isVotingRef = useRef(false);
 
-    const handleLike = (e: React.MouseEvent) => {
+    const applyVote = useCallback(async (targetVote: 1 | -1, e: React.MouseEvent) => {
         e.stopPropagation();
+        if (isVotingRef.current) return;
         if (!isLoggedIn) {
             navigate({ to: "/auth" });
             return;
         }
-        if (!requireVerifiedEmail("upvote bài viết")) return;
+        const actionKey = targetVote === 1 ? "post.actionUpvote" : "post.actionDownvote";
+        if (!requireVerifiedEmail(translate(actionKey))) return;
 
-        let nextUp: number;
-        let nextDown = downvoteCount;
-        let nextVoteType: number;
+        isVotingRef.current = true;
 
-        if (isLiked) {
-            nextUp = Math.max(0, upvoteCount - 1);
-            nextVoteType = 0;
-            voteMutation.mutate(null);
-        } else {
-            nextUp = upvoteCount + 1;
-            if (isDownvoted) {
-                nextDown = Math.max(0, downvoteCount - 1);
-            }
-            nextVoteType = 1;
-            voteMutation.mutate(1);
-        }
-
-        setLocalVoteOverride({
-            postId: post.id,
-            voteType: nextVoteType,
-            upvotes: nextUp,
-            downvotes: nextDown,
-        });
-
-        const updates = {
-            upvotes: nextUp,
-            downvotes: nextDown,
-            likes: nextUp,
-            score: nextUp - nextDown,
-            currentUserVoteType: nextVoteType,
+        const prevState = {
+            voteType: currentVoteType,
+            upvotes: upvoteCount,
+            downvotes: downvoteCount,
         };
 
-        usePostsStore.getState().updatePost(post.id, updates);
-        if (onEdit) {
-            onEdit(post.id, updates);
-        }
-    };
-
-    const handleDownvote = (e: React.MouseEvent) => {
-        e.stopPropagation();
-        if (!isLoggedIn) {
-            navigate({ to: "/auth" });
-            return;
-        }
-        if (!requireVerifiedEmail("downvote bài viết")) return;
+        const isSameVote = currentVoteType === targetVote;
+        const nextVoteType = isSameVote ? 0 : targetVote;
 
         let nextUp = upvoteCount;
-        let nextDown: number;
-        let nextVoteType: number;
+        let nextDown = downvoteCount;
 
-        if (isDownvoted) {
-            nextDown = Math.max(0, downvoteCount - 1);
-            nextVoteType = 0;
-            voteMutation.mutate(null);
-        } else {
-            nextDown = downvoteCount + 1;
+        if (targetVote === 1) {
             if (isLiked) {
                 nextUp = Math.max(0, upvoteCount - 1);
+            } else {
+                nextUp = upvoteCount + 1;
+                if (isDownvoted) nextDown = Math.max(0, downvoteCount - 1);
             }
-            nextVoteType = -1;
-            voteMutation.mutate(-1);
+        } else {
+            if (isDownvoted) {
+                nextDown = Math.max(0, downvoteCount - 1);
+            } else {
+                nextDown = downvoteCount + 1;
+                if (isLiked) nextUp = Math.max(0, upvoteCount - 1);
+            }
         }
 
         setLocalVoteOverride({
@@ -118,19 +82,50 @@ export function usePostVote({ post, onEdit }: UsePostVoteOptions) {
             downvotes: nextDown,
         });
 
-        const updates = {
+        usePostsStore.getState().updatePost(post.id, {
             upvotes: nextUp,
             downvotes: nextDown,
             likes: nextUp,
             score: nextUp - nextDown,
             currentUserVoteType: nextVoteType,
-        };
+        });
 
-        usePostsStore.getState().updatePost(post.id, updates);
-        if (onEdit) {
-            onEdit(post.id, updates);
+        try {
+            await voteMutation.mutateAsync(isSameVote ? null : targetVote);
+        } catch (err) {
+            setLocalVoteOverride({
+                postId: post.id,
+                voteType: prevState.voteType,
+                upvotes: prevState.upvotes,
+                downvotes: prevState.downvotes,
+            });
+            usePostsStore.getState().updatePost(post.id, {
+                upvotes: prevState.upvotes,
+                downvotes: prevState.downvotes,
+                likes: prevState.upvotes,
+                score: prevState.upvotes - prevState.downvotes,
+                currentUserVoteType: prevState.voteType,
+            });
+            const message = err instanceof Error && err.message ? err.message : translate("post.voteFailed");
+            toast.error(message);
+        } finally {
+            isVotingRef.current = false;
         }
-    };
+    }, [
+        isLoggedIn,
+        navigate,
+        requireVerifiedEmail,
+        currentVoteType,
+        upvoteCount,
+        downvoteCount,
+        isLiked,
+        isDownvoted,
+        post.id,
+        voteMutation,
+    ]);
+
+    const handleLike = useCallback((e: React.MouseEvent) => applyVote(1, e), [applyVote]);
+    const handleDownvote = useCallback((e: React.MouseEvent) => applyVote(-1, e), [applyVote]);
 
     return {
         score,

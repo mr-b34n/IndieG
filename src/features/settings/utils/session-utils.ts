@@ -2,6 +2,7 @@ import { type AppIconComponent as IconDefinition } from "@/shared/components/ui/
 import { Globe as faGlobe, GameController as faGamepad, Laptop as faLaptopCode, DeviceMobile as faMobileScreen } from "@phosphor-icons/react";
 import { ChromeBrandIcon as faChrome, FirefoxBrandIcon as faFirefoxBrowser, SafariBrandIcon as faSafari, EdgeBrandIcon as faEdge, OperaBrandIcon as faOpera, AppleBrandIcon as faApple, WindowsBrandIcon as faWindows, LinuxBrandIcon as faLinux, AndroidBrandIcon as faAndroid } from "@/shared/components/ui/BrandIcons";
 import type { UserSessionDto } from '@/shared/api/types';
+import { translate } from '@/shared/hooks/useTranslate';
 
 export function parseSessionDeviceInfo(
     sessionOrUa?: Partial<UserSessionDto> | string | null,
@@ -141,7 +142,7 @@ export function parseSessionDeviceInfo(
     } else if (rawDevice && !['desktop', 'mobile'].includes(rawDevice.toLowerCase())) {
         name = rawDevice;
     } else {
-        name = 'Unknown device';
+        name = translate('settings.account.unknownDevice');
     }
 
     // 5. Select icons

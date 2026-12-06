@@ -4,6 +4,10 @@ export type Theme = 'light' | 'dark';
 export type ThemeMode = 'light' | 'dark' | 'auto';
 export type Language = 'en' | 'vi';
 
+// Enable switching between English (en) and Vietnamese (vi); default to English
+export const ENABLE_LANGUAGE_SWITCH = true;
+export const DEFAULT_LANGUAGE: Language = 'en';
+
 interface ThemeState {
     theme: Theme;
     mode: ThemeMode;
@@ -53,10 +57,11 @@ const getInitialMode = (): ThemeMode => {
 };
 
 const getInitialLanguage = (): Language => {
-    if (typeof window === 'undefined') return 'vi';
+    if (!ENABLE_LANGUAGE_SWITCH) return DEFAULT_LANGUAGE;
+    if (typeof window === 'undefined') return DEFAULT_LANGUAGE;
     const saved = localStorage.getItem('language') as Language | null;
     if (saved === 'vi' || saved === 'en') return saved;
-    return 'vi';
+    return DEFAULT_LANGUAGE;
 };
 
 const initialMode = getInitialMode();
@@ -94,14 +99,26 @@ export const useThemeStore = create<ThemeState>((set) => ({
     },
 
     setLanguage: (language) => {
-        localStorage.setItem('language', language);
+        if (!ENABLE_LANGUAGE_SWITCH) {
+            if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
+                localStorage.setItem('language', DEFAULT_LANGUAGE);
+            }
+            set({ language: DEFAULT_LANGUAGE });
+            return;
+        }
+        if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
+            localStorage.setItem('language', language);
+        }
         set({ language });
     },
 
     toggleLanguage: () => {
+        if (!ENABLE_LANGUAGE_SWITCH) return;
         set((state) => {
             const nextLang: Language = state.language === 'en' ? 'vi' : 'en';
-            localStorage.setItem('language', nextLang);
+            if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
+                localStorage.setItem('language', nextLang);
+            }
             return { language: nextLang };
         });
     },

@@ -153,6 +153,12 @@ export const communityMembersApi = {
                 { method: "PATCH" }
             ),
 
+    cancelJoinRequest: (communityId: string) =>
+        apiRequest<{ message?: string }>(
+                `/communities/${encodeURIComponent(communityId)}/members/me/cancel`,
+                { method: "PATCH" }
+            ),
+
     assignRole: (communityId: string, memberId: string, role: string) =>
         apiRequest<CommunityMemberDto>(
                 `/communities/${encodeURIComponent(communityId)}/members/${encodeURIComponent(memberId)}/role`,

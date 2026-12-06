@@ -482,7 +482,9 @@ export async function apiRequest<T = unknown>(
                     try {
                         errorData = JSON.parse(text) as Record<string, unknown>;
                         errorMessage =
-                            (typeof errorData.message === "string" && errorData.message) ||
+                            (Array.isArray(errorData.message)
+                                ? errorData.message.filter((m): m is string => typeof m === "string").join(", ")
+                                : typeof errorData.message === "string" && errorData.message) ||
                             (typeof errorData.error === "string" && errorData.error) ||
                             (Array.isArray(errorData.errors) ? errorData.errors.join(", ") : text);
                     } catch {

@@ -1,11 +1,18 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { UsersThree, Plus, ArrowClockwise } from "@phosphor-icons/react";
-import type { CreateSquadDto, GameDto, SquadDto, SquadStatus } from "@/shared/api/types";
+import type {
+    CreateSquadDto,
+    GameDto,
+    SquadDto,
+    SquadStatus,
+    UpdateSquadAccessDto,
+} from "@/shared/api/types";
 import { mapGameDtoToGameData } from "@/shared/api/types";
 import { useGamesQuery } from "@/shared/api/useQueries";
 import { useAuthStore } from "@/features/auth";
 import { useDocumentTitle } from "@/shared/hooks/useDocumentTitle";
+import { useTranslation } from "@/shared/hooks/useTranslate";
 import { Pagination } from "@/shared/components/ui/Pagination";
 import {
     useMySquadsQuery,
@@ -14,11 +21,12 @@ import {
     useSquadsQuery,
 } from "../hooks/useSquadQueries";
 import {
-    buildGameCatalogMap,
     extractGameRailItems,
     filterSquadsClientSide,
+    mapGameSummaryToRailItems,
     resolveSquadGameVisual,
     type GameCatalogEntry,
+    type SquadVoiceOption,
 } from "../utils/squadHelpers";
 import { SquadToolbar } from "./SquadToolbar";
 import { SquadLobbyRow } from "./SquadLobbyRow";
@@ -28,7 +36,8 @@ import { SquadSkeleton } from "./SquadSkeleton";
 const PAGE_LIMIT = 20;
 
 export function SquadPage() {
-    useDocumentTitle("Tìm đội (Squad)");
+    const { t } = useTranslation();
+    useDocumentTitle(t("squad.pageTitle"));
     const navigate = useNavigate();
     const currentUser = useAuthStore((s) => s.user);
     const isLoggedIn = Boolean(currentUser);
@@ -37,11 +46,14 @@ export function SquadPage() {
     const [selectedGame, setSelectedGame] = useState<string | null>(null);
     const [statusFilter, setStatusFilter] = useState<"" | SquadStatus>("");
     const [regionFilter, setRegionFilter] = useState<string>("ALL");
+    const [voiceFilter, setVoiceFilter] = useState<"" | SquadVoiceOption>("");
     const [searchQuery, setSearchQuery] = useState("");
+    const [isSearchOpen, setIsSearchOpen] = useState(false);
     const [debouncedQuery, setDebouncedQuery] = useState("");
     const [page, setPage] = useState(1);
     const [expandedSquadId, setExpandedSquadId] = useState<string | null>(null);
-    const [busySquadId, setBusySquadId] = useState<string | null>(null);
+    const [busySquadIds, setBusySquadIds] = useState<Set<string>>(() => new Set());
+    const busySquadIdsRef = useRef<Set<string>>(new Set());
     const [showCreateModal, setShowCreateModal] = useState(false);
 
     useEffect(() => {
@@ -68,13 +80,9 @@ export function SquadPage() {
             return {
                 slug: mapped.slug,
                 name: mapped.name,
-                artworkUrl: mapped.bannerUrl || mapped.headerImage || mapped.backgroundImage || null,
-                logoUrl: mapped.logoUrl || null,
             };
         });
     }, [rawGamesData]);
-
-    const catalogMap = useMemo(() => buildGameCatalogMap(catalogGames), [catalogGames]);
 
     // Browse query (server-filtered)
     const browseParams = useMemo(
@@ -84,9 +92,18 @@ export function SquadPage() {
             game: selectedGame || undefined,
             status: statusFilter || undefined,
             region: regionFilter !== "ALL" ? regionFilter : undefined,
+            voiceChannel: voiceFilter || undefined,
             q: debouncedQuery || undefined,
         }),
-        [page, selectedGame, statusFilter, regionFilter, debouncedQuery]
+        [page, selectedGame, statusFilter, regionFilter, voiceFilter, debouncedQuery]
+    );
+
+    const hasAnyFilter = Boolean(
+        (viewMode === "browse" && selectedGame) ||
+            statusFilter ||
+            regionFilter !== "ALL" ||
+            voiceFilter ||
+            debouncedQuery
     );
 
     const browseQuery = useSquadsQuery(browseParams, viewMode === "browse");
@@ -99,8 +116,16 @@ export function SquadPage() {
         leaveMutation,
         kickMutation,
         toggleStatusMutation,
+        updateAccessMutation,
         deleteMutation,
     } = useSquadMutations();
+
+    const joinAsync = joinMutation.mutateAsync;
+    const leaveAsync = leaveMutation.mutateAsync;
+    const kickAsync = kickMutation.mutateAsync;
+    const toggleStatusAsync = toggleStatusMutation.mutateAsync;
+    const updateAccessAsync = updateAccessMutation.mutateAsync;
+    const deleteAsync = deleteMutation.mutateAsync;
 
     const mySquads = useMemo(() => (Array.isArray(myQuery.data) ? myQuery.data : []), [myQuery.data]);
     const browseSquads = useMemo(
@@ -111,24 +136,29 @@ export function SquadPage() {
     const displayedSquads = useMemo(() => {
         if (viewMode === "mine") {
             return filterSquadsClientSide(mySquads, {
-                game: selectedGame,
                 status: statusFilter,
                 region: regionFilter,
+                voiceChannel: voiceFilter,
                 query: debouncedQuery,
             });
         }
         return browseSquads;
-    }, [viewMode, mySquads, browseSquads, selectedGame, statusFilter, regionFilter, debouncedQuery]);
+    }, [
+        viewMode,
+        mySquads,
+        browseSquads,
+        statusFilter,
+        regionFilter,
+        voiceFilter,
+        debouncedQuery,
+    ]);
 
     const gameRailItems = useMemo(() => {
-        const source =
-            viewMode === "mine"
-                ? mySquads
-                : Array.isArray(railQuery.data?.data) && railQuery.data.data.length > 0
-                  ? railQuery.data.data
-                  : browseSquads;
-        return extractGameRailItems(source, catalogMap);
-    }, [viewMode, mySquads, railQuery.data, browseSquads, catalogMap]);
+        if (Array.isArray(railQuery.data) && railQuery.data.length > 0) {
+            return mapGameSummaryToRailItems(railQuery.data);
+        }
+        return extractGameRailItems(browseSquads);
+    }, [railQuery.data, browseSquads]);
 
     const activeQuery = viewMode === "mine" ? myQuery : browseQuery;
     const isInitialLoading = activeQuery.isLoading && displayedSquads.length === 0;
@@ -139,114 +169,214 @@ export function SquadPage() {
             ? (browseQuery.data?.meta?.total ?? displayedSquads.length)
             : displayedSquads.length;
 
-    const hasAnyFilter = Boolean(
-        selectedGame || statusFilter || regionFilter !== "ALL" || debouncedQuery
-    );
-
-    const handleViewModeChange = (mode: "browse" | "mine") => {
+    const handleViewModeChange = useCallback((mode: "browse" | "mine") => {
         setViewMode(mode);
+        if (mode === "mine") {
+            setSelectedGame(null);
+        }
+        setStatusFilter("");
+        setRegionFilter("ALL");
+        setVoiceFilter("");
         setPage(1);
         setExpandedSquadId(null);
-    };
+    }, []);
 
-    const handleSelectGame = (gameQuery: string | null) => {
+    const handleSelectBrowse = useCallback(() => {
+        setViewMode("browse");
+        setPage(1);
+        setExpandedSquadId(null);
+    }, []);
+
+    const handleSelectAll = useCallback(() => {
+        setViewMode("browse");
+        setSelectedGame(null);
+        setPage(1);
+        setExpandedSquadId(null);
+    }, []);
+
+    const handleSelectMine = useCallback(() => {
+        handleViewModeChange("mine");
+    }, [handleViewModeChange]);
+
+    const handleSelectGame = useCallback((gameQuery: string) => {
+        setViewMode("browse");
         setSelectedGame(gameQuery);
         setPage(1);
-    };
+        setExpandedSquadId(null);
+    }, []);
 
-    const handleStatusChange = (status: "" | SquadStatus) => {
+    const handleStatusChange = useCallback((status: "" | SquadStatus) => {
         setStatusFilter(status);
         setPage(1);
-    };
+    }, []);
 
-    const handleRegionChange = (region: string) => {
+    const handleRegionChange = useCallback((region: string) => {
         setRegionFilter(region);
         setPage(1);
-    };
+    }, []);
 
-    const handleSearchChange = (q: string) => {
+    const handleVoiceChange = useCallback((voice: "" | SquadVoiceOption) => {
+        setVoiceFilter(voice);
+        setPage(1);
+    }, []);
+
+    const handleSearchChange = useCallback((q: string) => {
         setSearchQuery(q);
         setPage(1);
-    };
+    }, []);
 
-    const handleClearAllFilters = () => {
+    const handleClearAllFilters = useCallback(() => {
         setSelectedGame(null);
         setStatusFilter("");
         setRegionFilter("ALL");
+        setVoiceFilter("");
         setSearchQuery("");
         setDebouncedQuery("");
+        setIsSearchOpen(false);
         setPage(1);
-    };
+    }, []);
 
-    const handleOpenCreate = () => {
+    const handleOpenCreate = useCallback(() => {
         if (!currentUser) {
             navigate({ to: "/auth" });
             return;
         }
         setShowCreateModal(true);
-    };
+    }, [currentUser, navigate]);
 
-    const handleCreateSubmit = async (payload: CreateSquadDto) => {
-        await createMutation.mutateAsync(payload);
-    };
+    const handleCloseCreateModal = useCallback(() => {
+        setShowCreateModal(false);
+    }, []);
 
-    const runSquadAction = async (squadId: string, action: () => Promise<unknown>) => {
-        setBusySquadId(squadId);
-        try {
-            await action();
-        } finally {
-            setBusySquadId(null);
-        }
-    };
+    const createAsync = createMutation.mutateAsync;
+    const handleCreateSubmit = useCallback(
+        async (payload: CreateSquadDto) => {
+            await createAsync(payload);
+        },
+        [createAsync]
+    );
 
-    const handleJoin = (squadId: string) => {
-        if (!currentUser) {
-            navigate({ to: "/auth" });
-            return;
-        }
-        void runSquadAction(squadId, () => joinMutation.mutateAsync(squadId));
-    };
+    const runSquadAction = useCallback(
+        async (squadId: string, action: () => Promise<unknown>, rethrow = false) => {
+            if (busySquadIdsRef.current.has(squadId)) return;
+            busySquadIdsRef.current.add(squadId);
+            setBusySquadIds(new Set(busySquadIdsRef.current));
+            try {
+                await action();
+            } catch (err) {
+                if (rethrow) throw err;
+            } finally {
+                busySquadIdsRef.current.delete(squadId);
+                setBusySquadIds(new Set(busySquadIdsRef.current));
+            }
+        },
+        []
+    );
 
-    const handleLeave = (squadId: string) => {
-        void runSquadAction(squadId, () => leaveMutation.mutateAsync(squadId));
-    };
+    const handleToggleExpand = useCallback((squadId: string) => {
+        setExpandedSquadId((prev) => (prev === squadId ? null : squadId));
+    }, []);
 
-    const handleKick = (squadId: string, targetUserId: string) => {
-        void runSquadAction(squadId, () => kickMutation.mutateAsync({ squadId, targetUserId }));
-    };
+    const handleJoin = useCallback(
+        (squadId: string) => {
+            if (!currentUser) {
+                navigate({ to: "/auth" });
+                return;
+            }
+            void runSquadAction(squadId, async () => {
+                const updated = await joinAsync(squadId);
+                if (updated.discordUrl || updated.roomCode) {
+                    setExpandedSquadId(squadId);
+                }
+            });
+        },
+        [currentUser, navigate, runSquadAction, joinAsync]
+    );
 
-    const handleToggleStatus = (squad: SquadDto) => {
-        const nextStatus: SquadStatus = squad.status === "closed" ? "open" : "closed";
-        void runSquadAction(squad.id, () =>
-            toggleStatusMutation.mutateAsync({ squadId: squad.id, status: nextStatus })
-        );
-    };
+    const handleLeave = useCallback(
+        (squadId: string) => {
+            void runSquadAction(squadId, () => leaveAsync(squadId));
+        },
+        [runSquadAction, leaveAsync]
+    );
 
-    const handleDelete = (squadId: string) => {
-        void runSquadAction(squadId, async () => {
-            await deleteMutation.mutateAsync(squadId);
-            if (expandedSquadId === squadId) setExpandedSquadId(null);
-        });
-    };
+    const handleKick = useCallback(
+        (squadId: string, targetUserId: string) => {
+            void runSquadAction(squadId, () => kickAsync({ squadId, targetUserId }));
+        },
+        [runSquadAction, kickAsync]
+    );
+
+    const handleToggleStatus = useCallback(
+        (squad: SquadDto) => {
+            const nextStatus: SquadStatus = squad.status === "closed" ? "open" : "closed";
+            void runSquadAction(squad.id, () =>
+                toggleStatusAsync({ squadId: squad.id, status: nextStatus })
+            );
+        },
+        [runSquadAction, toggleStatusAsync]
+    );
+
+    const handleUpdateAccess = useCallback(
+        async (squadId: string, data: UpdateSquadAccessDto) => {
+            await runSquadAction(squadId, () => updateAccessAsync({ squadId, data }), true);
+        },
+        [runSquadAction, updateAccessAsync]
+    );
+
+    const handleDelete = useCallback(
+        (squadId: string) => {
+            void runSquadAction(squadId, async () => {
+                await deleteAsync(squadId);
+                setExpandedSquadId((prev) => (prev === squadId ? null : prev));
+            });
+        },
+        [runSquadAction, deleteAsync]
+    );
+
+    const handleMessageLeader = useCallback(
+        (leaderId: string) => {
+            navigate({
+                to: "/messages",
+                search: { userId: leaderId } as Record<string, unknown>,
+            });
+        },
+        [navigate]
+    );
+
+    const handleOpenProfile = useCallback(
+        (username: string) => {
+            navigate({
+                to: "/profile/$userId",
+                params: { userId: `@${username}` },
+            });
+        },
+        [navigate]
+    );
 
     return (
         <div className="w-full space-y-3 text-text pb-12">
             {/* Compact Top Control: Visual Game Rail + Subordinate Search/Filter & Create */}
             <SquadToolbar
                 viewMode={viewMode}
-                onViewModeChange={handleViewModeChange}
                 isLoggedIn={isLoggedIn}
-                mySquadsCount={mySquads.length}
-                totalDisplayed={totalItems}
                 gameRailItems={gameRailItems}
+                catalogGames={catalogGames}
                 selectedGame={selectedGame}
+                onSelectBrowse={handleSelectBrowse}
+                onSelectAll={handleSelectAll}
+                onSelectMine={handleSelectMine}
                 onSelectGame={handleSelectGame}
                 statusFilter={statusFilter}
                 onStatusFilterChange={handleStatusChange}
                 regionFilter={regionFilter}
                 onRegionFilterChange={handleRegionChange}
+                voiceFilter={voiceFilter}
+                onVoiceFilterChange={handleVoiceChange}
                 searchQuery={searchQuery}
                 onSearchQueryChange={handleSearchChange}
+                isSearchOpen={isSearchOpen}
+                onSearchOpenChange={setIsSearchOpen}
                 onCreateClick={handleOpenCreate}
             />
 
@@ -255,11 +385,11 @@ export function SquadPage() {
                 <SquadSkeleton count={5} />
             ) : hasError ? (
                 <div className="rounded-2xl bg-surface-inner/70 p-10 text-center flex flex-col items-center gap-3">
-                    <p className="text-sm font-bold text-text">Không thể tải danh sách tổ đội</p>
+                    <p className="text-sm font-bold text-text">{t("squad.error.title")}</p>
                     <p className="text-xs text-text-muted max-w-sm">
                         {activeQuery.error instanceof Error
                             ? activeQuery.error.message
-                            : "Kết nối bị gián đoạn, vui lòng thử lại."}
+                            : t("squad.error.fallback")}
                     </p>
                     <button
                         type="button"
@@ -267,25 +397,25 @@ export function SquadPage() {
                         className="h-8 px-4 rounded-full bg-primary hover:bg-primary-hover text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                     >
                         <ArrowClockwise className="size-3.5" />
-                        <span>Thử lại</span>
+                        <span>{t("squad.error.retry")}</span>
                     </button>
                 </div>
             ) : displayedSquads.length === 0 ? (
-                <div className="rounded-2xl bg-gradient-to-br from-brand-50 via-surface to-brand-100/40 dark:from-[#0f223d] dark:via-[#0d1524] dark:to-[#0a0d14] text-text dark:text-white p-10 text-center flex flex-col items-center gap-3 shadow-sm">
+                <div className="rounded-2xl bg-gradient-to-br from-brand-50 via-surface to-brand-100/40 dark:from-[#0f223d] dark:via-[#0d1524] dark:to-[#0a0d14] text-text dark:text-white p-10 text-center flex flex-col items-center gap-3">
                     <div className="size-11 rounded-2xl bg-primary/15 dark:bg-white/10 flex items-center justify-center text-primary dark:text-sky-300">
                         <UsersThree className="size-6" weight="fill" />
                     </div>
                     <p className="text-sm font-bold">
                         {hasAnyFilter
-                            ? "Không có phòng nào khớp bộ lọc hiện tại"
+                            ? t("squad.empty.filteredTitle")
                             : viewMode === "mine"
-                              ? "Bạn chưa tham gia tổ đội nào"
-                              : "Chưa có tổ đội nào đang tuyển"}
+                              ? t("squad.empty.mineTitle")
+                              : t("squad.empty.browseTitle")}
                     </p>
                     <p className="text-xs text-text-muted dark:text-white/65 max-w-sm">
                         {hasAnyFilter
-                            ? "Xóa bộ lọc để xem toàn bộ phòng hoặc tự tạo phòng theo tựa game bạn muốn."
-                            : "Mở phòng đầu tiên trong 10 giây để kéo đồng đội vào trận ngay."}
+                            ? t("squad.empty.filteredDesc")
+                            : t("squad.empty.defaultDesc")}
                     </p>
                     <div className="flex items-center gap-2 pt-1">
                         {hasAnyFilter && (
@@ -294,16 +424,16 @@ export function SquadPage() {
                                 onClick={handleClearAllFilters}
                                 className="h-8 px-4 rounded-full bg-surface-hover dark:bg-white/12 hover:bg-surface-active dark:hover:bg-white/18 text-text dark:text-white text-xs font-bold cursor-pointer transition-colors"
                             >
-                                Xóa bộ lọc
+                                {t("squad.empty.clearFilters")}
                             </button>
                         )}
                         <button
                             type="button"
                             onClick={handleOpenCreate}
-                            className="h-8 px-4 rounded-full bg-primary hover:bg-primary-hover text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-md shadow-primary/25 cursor-pointer transition-colors"
+                            className="h-8 px-4 rounded-full bg-primary hover:bg-primary-hover text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                         >
                             <Plus className="size-3.5" weight="bold" />
-                            <span>Tạo phòng ngay</span>
+                            <span>{t("squad.empty.createNow")}</span>
                         </button>
                     </div>
                 </div>
@@ -313,7 +443,7 @@ export function SquadPage() {
                         const visual = resolveSquadGameVisual(
                             squad.gameName,
                             squad.gameSlug,
-                            catalogMap
+                            squad.themeColor
                         );
                         return (
                             <SquadLobbyRow
@@ -322,27 +452,16 @@ export function SquadPage() {
                                 visual={visual}
                                 currentUserId={currentUser?.id}
                                 isExpanded={expandedSquadId === squad.id}
-                                isBusy={busySquadId === squad.id}
-                                onToggleExpand={() =>
-                                    setExpandedSquadId((prev) => (prev === squad.id ? null : squad.id))
-                                }
+                                isBusy={busySquadIds.has(squad.id)}
+                                onToggleExpand={handleToggleExpand}
                                 onJoin={handleJoin}
                                 onLeave={handleLeave}
                                 onKick={handleKick}
                                 onToggleStatus={handleToggleStatus}
+                                onUpdateAccess={handleUpdateAccess}
                                 onDelete={handleDelete}
-                                onMessageLeader={(leaderId) =>
-                                    navigate({
-                                        to: "/messages",
-                                        search: { userId: leaderId } as Record<string, unknown>,
-                                    })
-                                }
-                                onOpenProfile={(username) =>
-                                    navigate({
-                                        to: "/profile/$userId",
-                                        params: { userId: `@${username}` },
-                                    })
-                                }
+                                onMessageLeader={handleMessageLeader}
+                                onOpenProfile={handleOpenProfile}
                             />
                         );
                     })}
@@ -363,11 +482,10 @@ export function SquadPage() {
             {/* Create Squad Modal */}
             <SquadCreateModal
                 isOpen={showCreateModal}
-                onClose={() => setShowCreateModal(false)}
+                onClose={handleCloseCreateModal}
                 onSubmit={handleCreateSubmit}
                 isSubmitting={createMutation.isPending}
                 catalogGames={catalogGames}
-                catalogMap={catalogMap}
             />
         </div>
     );

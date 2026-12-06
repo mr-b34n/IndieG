@@ -18,6 +18,8 @@ import { useCommunitiesQuery, useUserSettingsQuery } from '@/shared/api/useQueri
 import { useCreatePostModalStore } from '@/features/feed/store/useCreatePostModalStore';
 import { useShortcutsStore } from '@/shared/store/useShortcutsStore';
 import { BackendWakeBanner } from '@/shared/components/ui/BackendWakeBanner';
+import { FEATURE_FLAGS } from '@/shared/config/featureFlags';
+import { OnboardingModal } from '@/features/auth/components/OnboardingModal';
 
 const LazyCreatePostModal = lazy(() =>
     import('@/features/feed/components/create-post/CreatePostModal').then((m) => ({ default: m.CreatePostModal }))
@@ -82,7 +84,7 @@ function MainLayout() {
         if (Array.isArray(mySettings.followedGameSlugs)) {
             setFollowedSlugs(mySettings.followedGameSlugs)
         }
-        if (Array.isArray(mySettings.quickAccessSlugs) && mySettings.quickAccessSlugs.length > 0) {
+        if (Array.isArray(mySettings.quickAccessSlugs)) {
             setQuickAccessSlugs(mySettings.quickAccessSlugs)
         }
     }, [mySettings, setFollowedSlugs, setQuickAccessSlugs])
@@ -92,9 +94,11 @@ function MainLayout() {
     const closeLeft = useSidebarStore((state) => state.closeLeft)
     const closeRight = useSidebarStore((state) => state.closeRight)
 
+    const isFullBleed = pathname.startsWith('/messages');
+
     const hideSidebars = 
         pathname.startsWith('/settings') || 
-        pathname.startsWith('/messages') ||
+        isFullBleed ||
         pathname.startsWith('/admin') ||
         pathname.startsWith('/profile') || 
         (pathname.startsWith('/game') && pathname !== '/game') ||
@@ -215,7 +219,7 @@ function MainLayout() {
 
     useRegisterOverlay({
         id: "mobile-left-sidebar",
-        isOpen: !hideSidebars && isLeftOpen,
+        isOpen: isLeftOpen,
         onClose: closeLeft,
         priority: 80,
     });
@@ -245,24 +249,35 @@ function MainLayout() {
                 </Suspense>
             )}
             <GoToIndicator />
-            <BackendWakeBanner />
+            {FEATURE_FLAGS.backendWakeBanner && <BackendWakeBanner />}
+            <OnboardingModal />
             {isVerifyModalOpen && (
                 <Suspense fallback={null}>
                     <LazyVerifyNoticeModal />
                 </Suspense>
             )}
 
-            {/* Mobile Left Sidebar */}
-            {!hideSidebars && isLeftOpen && (
-                <div className="fixed inset-0 z-[150] lg:hidden flex">
+            {/* Left Sidebar Drawer (mobile on standard routes, all viewports on full-width detail routes) */}
+            {isLeftOpen && (
+                <div className={hideSidebars ? "fixed inset-0 z-[150] flex" : "fixed inset-0 z-[150] lg:hidden flex"}>
                     <div 
                         className="fixed inset-0 bg-black/60 backdrop-blur-sm animate-fade-in" 
                         onClick={closeLeft}
                     />
-                    <aside className="relative w-72 max-w-[85vw] h-full bg-surface border-r border-border p-4 flex flex-col z-10 shadow-2xl animate-slide-right">
+                    <aside
+                        role="dialog"
+                        aria-modal="true"
+                        aria-label={t('common.navigation', { defaultValue: 'Navigation' })}
+                        className="relative w-72 max-w-[85vw] h-full bg-surface border-r border-border p-4 flex flex-col z-10 shadow-2xl animate-slide-right"
+                    >
                         <div className="shrink-0 flex items-center justify-between pb-3 mb-3 border-b border-border">
                             <p className="font-extrabold text-primary text-lg">{t('common.navigation', { defaultValue: 'Navigation' })}</p>
-                            <button onClick={closeLeft} className="w-8 h-8 rounded-full bg-surface-hover flex items-center justify-center text-text-muted hover:text-text cursor-pointer">
+                            <button
+                                type="button"
+                                onClick={closeLeft}
+                                aria-label={t('common.close', { defaultValue: 'Close' })}
+                                className="w-8 h-8 rounded-full bg-surface-hover flex items-center justify-center text-text-muted hover:text-text cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+                            >
                                 <FontAwesomeIcon icon={faXmark} />
                             </button>
                         </div>
@@ -280,10 +295,20 @@ function MainLayout() {
                         className="fixed inset-0 bg-black/60 backdrop-blur-sm animate-fade-in" 
                         onClick={closeRight}
                     />
-                    <aside className="relative w-72 max-w-[85vw] h-full bg-surface border-l border-border p-4 overflow-y-auto z-10 shadow-2xl animate-slide-left">
+                    <aside
+                        role="dialog"
+                        aria-modal="true"
+                        aria-label={t('common.trending', { defaultValue: 'Xu hướng' })}
+                        className="relative w-72 max-w-[85vw] h-full bg-surface border-l border-border p-4 overflow-y-auto z-10 shadow-2xl animate-slide-left"
+                    >
                         <div className="flex items-center justify-between pb-3 mb-3 border-b border-border">
                             <p className="font-extrabold text-primary text-lg">{t('common.trending', { defaultValue: 'Xu hướng' })}</p>
-                            <button onClick={closeRight} className="w-8 h-8 rounded-full bg-surface-hover flex items-center justify-center text-text-muted hover:text-text cursor-pointer">
+                            <button
+                                type="button"
+                                onClick={closeRight}
+                                aria-label={t('common.close', { defaultValue: 'Close' })}
+                                className="w-8 h-8 rounded-full bg-surface-hover flex items-center justify-center text-text-muted hover:text-text cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+                            >
                                 <FontAwesomeIcon icon={faXmark} />
                             </button>
                         </div>
@@ -293,12 +318,23 @@ function MainLayout() {
             )}
 
             
-            {hideSidebars ? (
-                /* Full-width scroll container when sidebars are hidden: scrollbar sits at the outermost right edge */
+            {isFullBleed ? (
+                /* Full-bleed edge-to-edge workspace (no outer padding, no max-width gutter) */
+                <div
+                    ref={scrollContainerRef}
+                    data-scroll-container
+                    className="flex-1 min-h-0 w-full h-full overflow-hidden"
+                >
+                    <main key={pathname} className="w-full h-full">
+                        <Outlet />
+                    </main>
+                </div>
+            ) : hideSidebars ? (
+                /* Full-width scroll container when sidebars are hidden */
                 <div 
                     ref={scrollContainerRef} 
                     data-scroll-container
-                    className="flex-1 min-h-0 w-full h-full overflow-y-scroll [scrollbar-gutter:stable] overflow-x-hidden"
+                    className="flex-1 min-h-0 w-full h-full overflow-y-auto overflow-x-hidden"
                 >
                     <div className="w-full max-w-[1280px] mx-auto px-3 sm:px-4 md:px-6 py-3 pb-12">
                         <main key={pathname} className="w-full animate-fade-in">
@@ -312,15 +348,15 @@ function MainLayout() {
                     <div className="w-full max-w-[1536px] h-full flex flex-row items-start gap-4 xl:gap-6 px-3 sm:px-4 md:px-6">
                         
                         {/* Left Sidebar - Docked on Pad landscape (lg) & Desktop (xl) */}
-                        <aside className="hidden lg:flex shrink-0 w-60 xl:w-[280px] h-full py-3 flex-col overflow-y-auto scrollbar-none">
+                        <aside className="hidden lg:flex shrink-0 w-[220px] xl:w-[240px] h-full py-3 flex-col overflow-y-auto scrollbar-none">
                             <LeftBar />
                         </aside>
 
-                        {/* Main Content - Independent Scroll Area */}
+                        {/* Main Content - Independent Scroll Area with horizontal padding from sidebars */}
                         <div 
                             ref={scrollContainerRef} 
                             data-scroll-container
-                            className="flex-1 min-w-0 h-full overflow-y-scroll [scrollbar-gutter:stable] overflow-x-hidden py-3 pb-12"
+                            className="flex-1 min-w-0 h-full overflow-y-auto overflow-x-hidden py-3 pb-12 lg:px-4 xl:px-6"
                         >
                             <main key={pathname} className="w-full animate-fade-in">
                                 <Outlet />
@@ -328,7 +364,7 @@ function MainLayout() {
                         </div>
 
                         {/* Right Sidebar - Docked only on Desktop (xl) */}
-                        <aside className="hidden xl:block shrink-0 w-64 xl:w-[280px] h-full py-3 overflow-y-auto scrollbar-none">
+                        <aside className="hidden xl:block shrink-0 xl:w-[240px] h-full py-3 overflow-y-auto scrollbar-none">
                             <RightBar />
                         </aside>
 

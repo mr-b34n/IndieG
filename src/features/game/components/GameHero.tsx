@@ -1,6 +1,6 @@
-import React from "react";
+import React, { useState } from "react";
 import { AppIcon as FontAwesomeIcon } from "@/shared/components/ui/Icon";
-import { BookmarkSimple as faBookmark, Check as faCheck, ThumbsUp as faThumbsUp, ArrowSquareOut as faArrowUpRightFromSquare, Clock as faClock, Users as faUsers } from "@phosphor-icons/react";
+import { BookmarkSimple as faBookmark, Check as faCheck, CircleNotch as faSpinner, ThumbsUp as faThumbsUp, ArrowSquareOut as faArrowUpRightFromSquare, Clock as faClock, Users as faUsers, Plus as faPlus, Books as faBooks } from "@phosphor-icons/react";
 import { SteamBrandIcon as faSteam } from "@/shared/components/ui/BrandIcons";
 import { useTranslation } from "@/shared/hooks/useTranslate";
 import { type GameData } from "../types";
@@ -9,7 +9,11 @@ interface GameHeroProps {
     game: GameData;
     isFollowing: boolean;
     onToggleFollow: () => void;
+    isInLibrary?: boolean;
+    isAddingToLibrary?: boolean;
+    onLibraryAction?: () => void;
     isCommunityJoined: boolean;
+    isTogglingCommunity?: boolean;
     onCommunityAction: () => void;
 }
 
@@ -17,11 +21,16 @@ export const GameHero: React.FC<GameHeroProps> = ({
     game,
     isFollowing,
     onToggleFollow,
+    isInLibrary = false,
+    isAddingToLibrary = false,
+    onLibraryAction,
     isCommunityJoined,
+    isTogglingCommunity = false,
     onCommunityAction,
 }) => {
-    const { lang } = useTranslation();
-    const isVietnamese = lang === "vi";
+    const { t } = useTranslation();
+    const [failedHeroUrl, setFailedHeroUrl] = useState<string | null>(null);
+    const [failedHeaderUrl, setFailedHeaderUrl] = useState<string | null>(null);
 
     const heroArtwork =
         game.background ||
@@ -53,19 +62,19 @@ export const GameHero: React.FC<GameHeroProps> = ({
             return {
                 textColor: "text-emerald-400",
                 label: score >= 90
-                    ? (isVietnamese ? "Cực kỳ tích cực" : "Overwhelmingly Positive")
-                    : (isVietnamese ? "Rất tích cực" : "Very Positive"),
+                    ? t("game.scoreOverwhelminglyPositive")
+                    : t("game.scoreVeryPositive"),
             };
         }
         if (score >= 50) {
             return {
                 textColor: "text-amber-400",
-                label: isVietnamese ? "Đánh giá hỗn hợp" : "Mixed Reviews",
+                label: t("game.scoreMixed"),
             };
         }
         return {
             textColor: "text-rose-400",
-            label: isVietnamese ? "Đánh giá tiêu cực" : "Mostly Negative",
+            label: t("game.scoreNegative"),
         };
     };
 
@@ -74,11 +83,12 @@ export const GameHero: React.FC<GameHeroProps> = ({
     return (
         <section className="relative w-full overflow-hidden bg-background">
             {/* 1. Cinematic Ambient Artwork Background */}
-            {heroArtwork && (
+            {heroArtwork && failedHeroUrl !== heroArtwork && (
                 <div className="absolute inset-0 h-[480px] sm:h-[520px] lg:h-[560px] w-full overflow-hidden pointer-events-none select-none">
                     <img
                         src={heroArtwork}
                         alt=""
+                        onError={() => setFailedHeroUrl(heroArtwork)}
                         className="w-full h-full object-cover object-top opacity-50 sm:opacity-65 scale-105 filter blur-[0.5px] transition-transform duration-1000"
                     />
                     {/* Natural directional gradients & vignette into page background */}
@@ -92,17 +102,18 @@ export const GameHero: React.FC<GameHeroProps> = ({
             <div className="relative z-10 max-w-[1240px] mx-auto px-4 sm:px-6 lg:px-8 pt-8 sm:pt-12 md:pt-16 pb-8 sm:pb-12 min-h-[340px] md:min-h-[400px] flex items-end">
                 <div className="flex flex-col lg:flex-row lg:items-end lg:justify-between w-full gap-8">
                     {/* Left Column: Header Image, Title, Tags, Actions */}
-                    <div className="flex flex-col gap-5 max-w-2xl">
+                    <div className="flex flex-col gap-5 max-w-2xl min-w-0">
                         {/* Header Image with small text above */}
                         <div className="flex flex-col gap-1.5 self-start">
                             <span className="text-[11px] font-semibold tracking-wider uppercase text-text-muted/80">
-                                {isFree ? (isVietnamese ? "Miễn phí" : "Free") : (isVietnamese ? "Có phí" : "Paid")}
+                                {isFree ? t("game.freeBadge") : t("game.paidBadge")}
                             </span>
-                            {headerArtwork && (
+                            {headerArtwork && failedHeaderUrl !== headerArtwork && (
                                 <div className="w-[240px] sm:w-[280px] md:w-[320px] aspect-[460/215] rounded overflow-hidden bg-surface ring-1 ring-white/10 shrink-0">
                                     <img
                                         src={headerArtwork}
                                         alt={game.name}
+                                        onError={() => setFailedHeaderUrl(headerArtwork)}
                                         className="w-full h-full object-cover"
                                     />
                                 </div>
@@ -110,8 +121,8 @@ export const GameHero: React.FC<GameHeroProps> = ({
                         </div>
 
                         {/* Game Title & Category Badges */}
-                        <div className="flex flex-col gap-3.5">
-                            <h1 className="text-3xl sm:text-4xl md:text-5xl font-black text-text tracking-tight leading-[1.15] drop-shadow-[0_2px_12px_rgba(0,0,0,0.7)]">
+                        <div className="flex flex-col gap-3.5 min-w-0">
+                            <h1 className="text-3xl sm:text-4xl md:text-5xl font-black text-text tracking-tight leading-[1.15] break-words drop-shadow-[0_2px_12px_rgba(0,0,0,0.7)]">
                                 {game.name}
                             </h1>
 
@@ -128,7 +139,7 @@ export const GameHero: React.FC<GameHeroProps> = ({
                                 {game.releaseDateComingSoon && (
                                     <span className="px-3 py-1 rounded font-semibold bg-blue-500/15 text-blue-400 border border-blue-500/30 backdrop-blur-md flex items-center gap-1.5 animate-pulse">
                                         <FontAwesomeIcon icon={faClock} className="text-[10px]" />
-                                        <span>{isVietnamese ? "Sắp ra mắt" : "Coming Soon"}</span>
+                                        <span>{t("game.comingSoon")}</span>
                                     </span>
                                 )}
 
@@ -149,24 +160,29 @@ export const GameHero: React.FC<GameHeroProps> = ({
                             {/* Primary Action: Explore Community */}
                             <button
                                 type="button"
+                                disabled={isTogglingCommunity}
                                 onClick={onCommunityAction}
-                                className={`px-5 py-2.5 rounded-lg text-sm font-semibold transition-all duration-200 cursor-pointer shadow-lg flex items-center gap-2 active:scale-95 ${
+                                className={`px-5 py-2.5 rounded-lg text-sm font-semibold transition-all duration-200 cursor-pointer shadow-lg flex items-center gap-2 active:scale-95 disabled:opacity-60 disabled:cursor-not-allowed ${
                                     isCommunityJoined
                                         ? "bg-surface-hover text-emerald-400 border border-emerald-500/30 hover:bg-surface shadow-emerald-500/5"
                                         : "bg-primary text-white hover:bg-primary-hover shadow-primary/20 hover:shadow-primary/30"
                                 }`}
                             >
-                                <FontAwesomeIcon icon={isCommunityJoined ? faCheck : faUsers} className="text-xs" />
+                                <FontAwesomeIcon
+                                    icon={isTogglingCommunity ? faSpinner : isCommunityJoined ? faCheck : faUsers}
+                                    className={`text-xs ${isTogglingCommunity ? "animate-spin" : ""}`}
+                                />
                                 <span>
                                     {isCommunityJoined
-                                        ? (isVietnamese ? "Đã tham gia cộng đồng" : "Joined Community")
-                                        : (isVietnamese ? "Khám phá cộng đồng" : "Explore Community")}
+                                        ? t("game.joinedCommunity")
+                                        : t("game.exploreCommunity")}
                                 </span>
                             </button>
 
                             {/* Secondary Action: Follow Game */}
                             <button
                                 type="button"
+                                aria-pressed={isFollowing}
                                 onClick={onToggleFollow}
                                 className={`px-4 py-2.5 rounded-lg text-sm font-medium transition-all duration-200 cursor-pointer border flex items-center gap-2 active:scale-95 ${
                                     isFollowing
@@ -180,13 +196,37 @@ export const GameHero: React.FC<GameHeroProps> = ({
                                 />
                                 <span>
                                     {isFollowing
-                                        ? (isVietnamese ? "Đang theo dõi" : "Following")
-                                        : (isVietnamese ? "Theo dõi game" : "Follow Game")}
+                                        ? t("game.following")
+                                        : t("game.followGame")}
                                 </span>
                             </button>
 
+                            {/* Secondary Action: Add to / View in My Library */}
+                            {onLibraryAction && (
+                                <button
+                                    type="button"
+                                    disabled={isAddingToLibrary}
+                                    onClick={onLibraryAction}
+                                    className={`px-4 py-2.5 rounded-lg text-sm font-medium transition-all duration-200 cursor-pointer border flex items-center gap-2 active:scale-95 disabled:opacity-60 disabled:cursor-not-allowed ${
+                                        isInLibrary
+                                            ? "bg-emerald-500/12 text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/20"
+                                            : "bg-surface/85 text-text-muted hover:text-text border-border/40 hover:border-border/70 backdrop-blur-sm"
+                                    }`}
+                                >
+                                    <FontAwesomeIcon
+                                        icon={isAddingToLibrary ? faSpinner : isInLibrary ? faBooks : faPlus}
+                                        className={`text-xs ${isAddingToLibrary ? "animate-spin" : ""}`}
+                                    />
+                                    <span>
+                                        {isInLibrary
+                                            ? t("game.myGames.inLibrary")
+                                            : t("game.myGames.addToLibrary")}
+                                    </span>
+                                </button>
+                            )}
+
                             {/* Tertiary Action: Steam Store */}
-                            {game.steamAvailable && game.steamUrl && (
+                            {game.steamAvailable === true && game.steamUrl && (
                                 <a
                                     href={game.steamUrl}
                                     target="_blank"
@@ -194,7 +234,7 @@ export const GameHero: React.FC<GameHeroProps> = ({
                                     className="px-4 py-2.5 rounded-lg text-sm font-medium text-text-muted hover:text-text bg-surface/85 hover:bg-surface border border-border/40 hover:border-border/70 transition-all duration-200 inline-flex items-center gap-2 cursor-pointer backdrop-blur-sm group active:scale-95"
                                 >
                                     <FontAwesomeIcon icon={faSteam} className="text-sm group-hover:text-primary transition-colors" />
-                                    <span>Steam Store</span>
+                                    <span>{t("game.steamStore")}</span>
                                     <FontAwesomeIcon icon={faArrowUpRightFromSquare} className="text-[10px] text-text-muted/60 group-hover:text-text transition-colors" />
                                 </a>
                             )}
@@ -225,15 +265,14 @@ export const GameHero: React.FC<GameHeroProps> = ({
 
                                     <div className="flex flex-col min-w-0">
                                         <span className="text-[11px] font-bold text-text-muted uppercase tracking-wider">
-                                            {typeof game.metacriticScore === "number" ? "Metascore" : (isVietnamese ? "Đánh giá" : "Reviews")}
+                                            {typeof game.metacriticScore === "number" ? t("game.metascore") : t("game.reviewsShort")}
                                         </span>
                                         <span className="text-sm font-bold text-text leading-tight mt-0.5">
-                                            {scoreMeta ? scoreMeta.label : (isVietnamese ? "Đánh giá tích cực" : "Positive Reviews")}
+                                            {scoreMeta ? scoreMeta.label : t("game.scorePositive")}
                                         </span>
                                         {typeof game.recommendationsCount === "number" && (
                                             <span className="text-[11px] text-text-muted mt-0.5">
-                                                {game.recommendationsCount.toLocaleString()}{" "}
-                                                {isVietnamese ? "lượt khuyên chơi" : "recommendations"}
+                                                {t("game.recommendationsCount", { count: game.recommendationsCount.toLocaleString() })}
                                             </span>
                                         )}
                                     </div>

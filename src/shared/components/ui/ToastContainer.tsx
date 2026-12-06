@@ -2,6 +2,7 @@ import React from "react";
 import { useToastStore, type ToastItem } from "@/shared/store/useToastStore";
 import { CheckCircle as CheckCircle2, WarningCircle as AlertCircle, Warning as AlertTriangle, Info, X } from "@phosphor-icons/react";
 import { cn } from "@/shared/utils/cn";
+import { useTranslation } from "@/shared/hooks/useTranslate";
 
 const getToastIcon = (type: ToastItem["type"]) => {
     switch (type) {
@@ -32,6 +33,7 @@ const getToastBorderColor = (type: ToastItem["type"]) => {
 };
 
 export const ToastContainer: React.FC = () => {
+    const { t } = useTranslation();
     const toasts = useToastStore((state) => state.toasts);
     const removeToast = useToastStore((state) => state.removeToast);
 
@@ -39,7 +41,7 @@ export const ToastContainer: React.FC = () => {
 
     return (
         <aside
-            aria-label="Thông báo hệ thống"
+            aria-label={t("common.systemNotificationsAria")}
             className="fixed bottom-5 right-5 z-[10000] flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"
         >
             {toasts.map((item) => (
@@ -60,7 +62,7 @@ export const ToastContainer: React.FC = () => {
                         type="button"
                         onClick={() => removeToast(item.id)}
                         className="text-text-muted hover:text-text p-1 -mr-1 -mt-1 rounded-lg transition-colors cursor-pointer"
-                        aria-label="Đóng thông báo"
+                        aria-label={t("common.closeNotificationAria")}
                     >
                         <X className="w-4 h-4" />
                     </button>

@@ -146,6 +146,10 @@ export function useHotkeys(
         const isMac = isMacSystem();
 
         const handleKeyDown = (event: KeyboardEvent) => {
+            if (event.defaultPrevented) {
+                return;
+            }
+
             // Guard against Vietnamese IME and other IME compositions
             if (event.isComposing || event.keyCode === 229) {
                 return;
@@ -174,12 +178,15 @@ export function useHotkeys(
 export function useSequenceHotkeys(
     firstKey: string,
     keyMap: Record<string, (event: KeyboardEvent) => void>,
-    timeoutMs = 600
+    timeoutMs = 600,
+    canTrigger?: () => boolean
 ) {
     const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const keyMapRef = useRef(keyMap);
+    const canTriggerRef = useRef(canTrigger);
     useEffect(() => {
         keyMapRef.current = keyMap;
+        canTriggerRef.current = canTrigger;
     });
 
     useEffect(() => {
@@ -202,6 +209,11 @@ export function useSequenceHotkeys(
 
             // Input Guard
             if (isInputElement(event.target)) {
+                resetBuffer();
+                return;
+            }
+
+            if (canTriggerRef.current && !canTriggerRef.current()) {
                 resetBuffer();
                 return;
             }

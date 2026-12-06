@@ -1,4 +1,5 @@
 import { Check, Plus } from "@phosphor-icons/react";
+import { DEFAULT_GAME_LOGO } from "@/shared/constants/images";
 import { formatCompactNumber } from "@/features/community/constants";
 import type { CommunityData } from "@/features/community/types";
 import type { TranslateFn } from "@/shared/hooks/useTranslate";
@@ -28,7 +29,7 @@ export function SearchCommunitiesSection({
         <div className="flex flex-col gap-2.5">
             <div className="flex items-baseline justify-between">
                 <h2 className="text-xs font-semibold uppercase tracking-wider text-text-muted">
-                    {t("search.communitiesTitle", { defaultValue: "Cộng đồng" })}
+                    {t("search.communitiesTitle")}
                 </h2>
                 {showViewAll && (
                     <button
@@ -36,32 +37,40 @@ export function SearchCommunitiesSection({
                         onClick={onViewAll}
                         className="text-xs text-text-muted hover:text-text transition-colors cursor-pointer"
                     >
-                        {t("search.viewAllWithCount", {
-                            count: totalCommunities,
-                            defaultValue: `Xem tất cả (${totalCommunities})`,
-                        })}
+                        {t("search.viewAllWithCount", { count: totalCommunities })}
                     </button>
                 )}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {communities.map((comm) => (
+                {communities.map((comm) => {
+                    const joinLabel = comm.joined ? t("community.joinedButton") : t("community.join");
+                    return (
                     <div
                         key={comm.id}
+                        role="button"
+                        tabIndex={0}
                         onClick={() => onOpenCommunity(String(comm.id))}
-                        className="group flex items-center justify-between p-3 rounded-xl bg-surface hover:bg-surface-hover transition-colors cursor-pointer"
+                        onKeyDown={(e) => {
+                            if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+                                e.preventDefault();
+                                onOpenCommunity(String(comm.id));
+                            }
+                        }}
+                        className="group flex items-center justify-between p-3 rounded-xl bg-surface hover:bg-surface-hover transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
                     >
                         <div className="flex items-center gap-3 min-w-0">
                             <div className="w-10 h-10 rounded-xl overflow-hidden shrink-0 bg-surface-inner">
                                 <img
-                                    src={comm.avatarUrl || comm.logo || comm.backdrop || comm.bannerUrl}
+                                    src={comm.avatarUrl || comm.logo || comm.backdrop || comm.bannerUrl || DEFAULT_GAME_LOGO}
                                     alt={comm.name}
                                     referrerPolicy="no-referrer"
                                     className="w-full h-full object-cover group-hover:scale-102 transition-transform"
                                     loading="lazy"
                                     onError={(e) => {
-                                        const fallback = comm.backdrop || comm.bannerUrl;
-                                        if (fallback && e.currentTarget.src !== fallback) {
+                                        e.currentTarget.onerror = null;
+                                        const fallback = comm.backdrop || comm.bannerUrl || DEFAULT_GAME_LOGO;
+                                        if (e.currentTarget.src !== fallback) {
                                             e.currentTarget.src = fallback;
                                         }
                                     }}
@@ -73,7 +82,6 @@ export function SearchCommunitiesSection({
                                     <span>
                                         {t("search.members", {
                                             count: formatCompactNumber(comm.membersCount ?? comm.members),
-                                            defaultValue: `${formatCompactNumber(comm.membersCount ?? comm.members)} thành viên`,
                                         })}
                                     </span>
                                     {comm.category && <span>·</span>}
@@ -84,6 +92,8 @@ export function SearchCommunitiesSection({
 
                         <button
                             type="button"
+                            aria-label={joinLabel}
+                            title={joinLabel}
                             onClick={(e) => {
                                 e.stopPropagation();
                                 onToggleJoin(comm.id);
@@ -96,13 +106,12 @@ export function SearchCommunitiesSection({
                         >
                             {comm.joined ? <Check className="w-3 h-3" /> : <Plus className="w-3 h-3" />}
                             <span className="hidden sm:inline">
-                                {comm.joined
-                                    ? t("community.joinedButton", { defaultValue: "Đã tham gia" })
-                                    : t("community.join", { defaultValue: "Tham gia" })}
+                                {joinLabel}
                             </span>
                         </button>
                     </div>
-                ))}
+                    );
+                })}
             </div>
         </div>
     );

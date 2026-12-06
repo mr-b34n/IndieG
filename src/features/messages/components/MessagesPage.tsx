@@ -1,53 +1,124 @@
-import React, { useEffect, useState, useRef, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearch } from "@tanstack/react-router";
-import {
-    PaperPlaneRight,
-    MagnifyingGlass,
-    ChatCircleDots,
-    Checks,
-    Check,
-    CircleNotch,
-    ArrowLeft,
-    UserPlus,
-} from "@phosphor-icons/react";
-import { messagesApi, profilesApi } from "@/shared/api";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { ChatCircleDots } from "@phosphor-icons/react";
+import { messagesApi, profilesApi, squadsApi } from "@/shared/api";
+import { useFriendsQuery } from "@/shared/api/queries/social.queries";
 import type { ConversationDto, DirectMessageDto, UserProfileDto } from "@/shared/api/types";
 import { useAuthStore } from "@/features/auth";
 import { useDocumentTitle } from "@/shared/hooks/useDocumentTitle";
-import { UserAvatar } from "@/shared/components/ui/UserAvatar";
-import { formatTimeAgo } from "@/shared/utils/formatTimeAgo";
+import { useTranslation } from "@/shared/hooks/useTranslate";
+import { toast } from "@/shared/store/useToastStore";
 import { useMessagesStore } from "../store/useMessagesStore";
+import { emitDmTyping } from "@/features/notification/hooks/useNotificationSocket";
+import { usePeerDossier } from "../hooks/usePeerDossier";
+import {
+    appendUniqueMessage,
+    extractQuickStartFriends,
+    filterConversations,
+    isConversationPeerOnline,
+    prependUniqueMessages,
+    type ConversationFilter,
+} from "../utils/messageHelpers";
+import { ConversationSidebar } from "./ConversationSidebar";
+import { ChatThread } from "./ChatThread";
+import { PeerDossierPanel } from "./PeerDossierPanel";
+
+const MESSAGES_PAGE_LIMIT = 30;
 
 export function MessagesPage() {
-    useDocumentTitle("Tin nhắn");
+    const { t } = useTranslation();
+    useDocumentTitle(t("messages.pageTitle"));
     const navigate = useNavigate();
     const searchParams = useSearch({ strict: false }) as { userId?: string };
     const currentUser = useAuthStore((s) => s.user);
     const authLoading = useAuthStore((s) => s.loading);
 
     const onlineUserIds = useMessagesStore((s) => s.onlineUserIds);
+    const typingByConversation = useMessagesStore((s) => s.typingByConversation);
+    const reconnectTick = useMessagesStore((s) => s.reconnectTick);
     const setActiveConversationId = useMessagesStore((s) => s.setActiveConversationId);
     const mergeOnlineUsers = useMessagesStore((s) => s.mergeOnlineUsers);
-    const decrementUnread = useMessagesStore((s) => s.decrementUnread);
+    const setUnreadCount = useMessagesStore((s) => s.setUnreadCount);
 
     const [conversations, setConversations] = useState<ConversationDto[]>([]);
     const [loadingConvs, setLoadingConvs] = useState(true);
     const [selectedConvId, setSelectedConvId] = useState<string | null>(null);
+    const [filter, setFilter] = useState<ConversationFilter>("all");
+
+    // Thread messages & pagination
     const [messages, setMessages] = useState<DirectMessageDto[]>([]);
     const [loadingMsgs, setLoadingMsgs] = useState(false);
-    const [draft, setDraft] = useState("");
-    const [sending, setSending] = useState(false);
+    const [msgPage, setMsgPage] = useState(1);
+    const [hasMoreMessages, setHasMoreMessages] = useState(false);
+    const [loadingOlder, setLoadingOlder] = useState(false);
+
+    // Per-conversation drafts, sending locks, and errors
+    const [draftsByConv, setDraftsByConv] = useState<Record<string, string>>({});
+    const draftsByConvRef = useRef<Record<string, string>>({});
+    const [sendingCountByConv, setSendingCountByConv] = useState<Record<string, number>>({});
+    const [sendingInvite, setSendingInvite] = useState(false);
+    const sendingInviteRef = useRef(false);
+    const sendQueueByConvRef = useRef<Record<string, Promise<void>>>({});
     const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-    // Search users to start a new DM
+    // Right dossier panel (open by default on xl desktop, closed on smaller viewports)
+    const [isDossierOpen, setIsDossierOpen] = useState(() =>
+        typeof window !== "undefined" ? window.innerWidth >= 1280 : true
+    );
+
+    useEffect(() => {
+        if (typeof window === "undefined") return;
+        const mq = window.matchMedia("(min-width: 1280px)");
+        const handleChange = (e: MediaQueryListEvent) => {
+            if (!e.matches) {
+                setIsDossierOpen(false);
+            }
+        };
+        mq.addEventListener("change", handleChange);
+        return () => mq.removeEventListener("change", handleChange);
+    }, []);
+
+    // Unified search (local conversations + remote /profiles/search)
     const [userQuery, setUserQuery] = useState("");
     const [searchResults, setSearchResults] = useState<UserProfileDto[]>([]);
     const [searchingUsers, setSearchingUsers] = useState(false);
+    const [hasSearchedUsers, setHasSearchedUsers] = useState(false);
+    const [searchUsersError, setSearchUsersError] = useState<string | null>(null);
 
-    const messagesEndRef = useRef<HTMLDivElement>(null);
+    // Friends list for quick-start rail
+    const { data: friendsData } = useFriendsQuery(Boolean(currentUser));
+    const queryClient = useQueryClient();
+
+    // User's own open squads for sending Squad lobby invites
+    const { data: mySquadsData, refetch: refetchMySquads } = useQuery({
+        queryKey: ["squads", "me"],
+        queryFn: () => squadsApi.getMine(),
+        enabled: Boolean(currentUser),
+        staleTime: 30 * 1000,
+    });
+    const myOpenSquads = useMemo(
+        () =>
+            Array.isArray(mySquadsData)
+                ? mySquadsData.filter((s) => s.status === "open" && s.memberCount < s.maxMembers)
+                : [],
+        [mySquadsData]
+    );
+    const [joiningSquadId, setJoiningSquadId] = useState<string | null>(null);
+
     const handledTargetUserRef = useRef<string | null>(null);
+    const openRequestSeqRef = useRef(0);
+    const isThreadNearBottomRef = useRef(true);
+    const selectedConvIdRef = useRef<string | null>(selectedConvId);
+    useEffect(() => {
+        selectedConvIdRef.current = selectedConvId;
+    }, [selectedConvId]);
+    const conversationsRef = useRef<ConversationDto[]>(conversations);
+    useEffect(() => {
+        conversationsRef.current = conversations;
+    }, [conversations]);
 
-    // Sync active conversation into store for unread suppression
+    // Sync active conversation into Zustand store for unread suppression
     useEffect(() => {
         setActiveConversationId(selectedConvId);
         return () => setActiveConversationId(null);
@@ -84,35 +155,120 @@ export function MessagesPage() {
         };
     }, [currentUser, mergeOnlineUsers]);
 
+    // Sync Redis presence for friends shown in quick-start rail
+    const friendIds = useMemo(() => {
+        if (!Array.isArray(friendsData)) return [];
+        const ids = new Set<string>();
+        for (const f of friendsData) {
+            const p =
+                f.friend ||
+                f.user ||
+                (f.requesterId === currentUser?.id ? f.addressee : f.requester);
+            if (p?.id && p.id !== currentUser?.id) ids.add(p.id);
+        }
+        return Array.from(ids);
+    }, [friendsData, currentUser?.id]);
+
+    useEffect(() => {
+        if (!currentUser || friendIds.length === 0) return;
+        let cancelled = false;
+        void messagesApi
+            .getPresence(friendIds)
+            .then((res) => {
+                if (!cancelled && Array.isArray(res?.onlineUserIds)) {
+                    mergeOnlineUsers(friendIds, res.onlineUserIds);
+                }
+            })
+            .catch(() => {});
+        return () => {
+            cancelled = true;
+        };
+    }, [currentUser, friendIds, mergeOnlineUsers]);
+
+    const ensureConversationVisibleUnderFilter = useCallback(
+        (conv: ConversationDto) => {
+            if (filter === "unread" && conv.unreadCount <= 0) {
+                setFilter("all");
+            } else if (
+                filter === "online" &&
+                !isConversationPeerOnline(conv, useMessagesStore.getState().onlineUserIds)
+            ) {
+                setFilter("all");
+            }
+        },
+        [filter]
+    );
+
+    const handleSelectConversation = useCallback((convId: string) => {
+        openRequestSeqRef.current += 1;
+        setErrorMsg(null);
+        setSelectedConvId(convId);
+    }, []);
+
+    const openConversationByUserId = useCallback(
+        async (targetUserId: string) => {
+            if (!currentUser || !targetUserId || targetUserId === currentUser.id) return false;
+            setErrorMsg(null);
+
+            const existing = conversationsRef.current.find((c) => c.peer.id === targetUserId);
+            if (existing) {
+                openRequestSeqRef.current += 1;
+                setUserQuery("");
+                setSearchResults([]);
+                setHasSearchedUsers(false);
+                setSearchUsersError(null);
+                ensureConversationVisibleUnderFilter(existing);
+                setSelectedConvId(existing.id);
+                return true;
+            }
+
+            const reqId = ++openRequestSeqRef.current;
+            try {
+                const conv = await messagesApi.getOrCreateConversation(targetUserId);
+                if (openRequestSeqRef.current !== reqId) return false;
+                setUserQuery("");
+                setSearchResults([]);
+                setHasSearchedUsers(false);
+                setSearchUsersError(null);
+                setConversations((prev) => {
+                    const exists = prev.some((c) => c.id === conv.id);
+                    return exists ? prev : [conv, ...prev];
+                });
+                ensureConversationVisibleUnderFilter(conv);
+                setSelectedConvId(conv.id);
+                return true;
+            } catch (err: unknown) {
+                if (openRequestSeqRef.current !== reqId) return false;
+                const msg =
+                    err instanceof Error ? err.message : t("messages.errors.openConversation");
+                toast.error(msg);
+                return false;
+            }
+        },
+        [currentUser, ensureConversationVisibleUnderFilter, t]
+    );
+
     // Open conversation automatically when ?userId=<uuid> is passed
     useEffect(() => {
         const targetId = searchParams?.userId?.trim();
         if (!currentUser || !targetId || targetId === currentUser.id) return;
         if (handledTargetUserRef.current === targetId) return;
         handledTargetUserRef.current = targetId;
+        void openConversationByUserId(targetId).then((opened) => {
+            if (opened) {
+                void navigate({ to: "/messages", replace: true });
+            }
+        });
+    }, [currentUser, searchParams?.userId, openConversationByUserId, navigate]);
 
-        void Promise.resolve()
-            .then(() => {
-                setErrorMsg(null);
-                return messagesApi.getOrCreateConversation(targetId);
-            })
-            .then((conv) => {
-                setConversations((prev) => {
-                    const exists = prev.some((c) => c.id === conv.id);
-                    return exists ? prev : [conv, ...prev];
-                });
-                setSelectedConvId(conv.id);
-            })
-            .catch((err: unknown) => {
-                const msg = err instanceof Error ? err.message : "Không thể mở cuộc hội thoại này.";
-                setErrorMsg(msg);
-            });
-    }, [currentUser, searchParams?.userId]);
-
-    // Load messages when selecting a conversation
+    // Load page 1 messages when selecting a conversation
     useEffect(() => {
         if (!selectedConvId || !currentUser) {
-            void Promise.resolve().then(() => setMessages([]));
+            void Promise.resolve().then(() => {
+                setMessages([]);
+                setMsgPage(1);
+                setHasMoreMessages(false);
+            });
             return;
         }
         let cancelled = false;
@@ -122,24 +278,36 @@ export function MessagesPage() {
                 if (cancelled) return null;
                 setLoadingMsgs(true);
                 setErrorMsg(null);
-                return messagesApi.getMessages(selectedConvId, { page: 1, limit: 50 });
+                setMsgPage(1);
+                setHasMoreMessages(false);
+                return messagesApi.getMessages(selectedConvId, {
+                    page: 1,
+                    limit: MESSAGES_PAGE_LIMIT,
+                });
             })
             .then((res) => {
                 if (cancelled || res === null) return;
-                setMessages(Array.isArray(res?.data) ? res.data : []);
-                // Mark as read
-                const targetConv = conversations.find((c) => c.id === selectedConvId);
+                const list = Array.isArray(res?.data) ? res.data : [];
+                setMessages(list);
+                const totalPages = res?.meta?.totalPages ?? 1;
+                setHasMoreMessages(1 < totalPages);
+
+                // Mark conversation as read
+                const targetConv = conversationsRef.current.find((c) => c.id === selectedConvId);
                 if (targetConv && targetConv.unreadCount > 0) {
-                    decrementUnread(targetConv.unreadCount);
                     setConversations((prev) =>
-                        prev.map((c) => (c.id === selectedConvId ? { ...c, unreadCount: 0 } : c))
+                        prev.map((c) =>
+                            c.id === selectedConvId ? { ...c, unreadCount: 0 } : c
+                        )
                     );
                 }
                 void messagesApi.markAsRead(selectedConvId).catch(() => {});
             })
             .catch((err: unknown) => {
                 if (!cancelled) {
-                    setErrorMsg(err instanceof Error ? err.message : "Không thể tải tin nhắn.");
+                    setErrorMsg(
+                        err instanceof Error ? err.message : t("messages.errors.loadMessages")
+                    );
                 }
             })
             .finally(() => {
@@ -149,50 +317,126 @@ export function MessagesPage() {
         return () => {
             cancelled = true;
         };
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [selectedConvId, currentUser]);
+    }, [selectedConvId, currentUser, t]);
 
-    // Scroll to bottom when messages change
+    // Load older messages (pagination)
+    const handleLoadOlder = useCallback(async (): Promise<boolean> => {
+        const targetConvId = selectedConvIdRef.current;
+        if (!targetConvId || loadingOlder || !hasMoreMessages) return false;
+        const nextPage = msgPage + 1;
+        setLoadingOlder(true);
+        try {
+            const res = await messagesApi.getMessages(targetConvId, {
+                page: nextPage,
+                limit: MESSAGES_PAGE_LIMIT,
+            });
+            if (selectedConvIdRef.current !== targetConvId) return false;
+            const older = Array.isArray(res?.data) ? res.data : [];
+            setMessages((prev) => prependUniqueMessages(prev, older));
+            setMsgPage(nextPage);
+            const totalPages = res?.meta?.totalPages ?? nextPage;
+            setHasMoreMessages(nextPage < totalPages);
+            return older.length > 0;
+        } catch (err: unknown) {
+            if (selectedConvIdRef.current === targetConvId) {
+                setErrorMsg(
+                    err instanceof Error ? err.message : t("messages.errors.loadOlder")
+                );
+            }
+            return false;
+        } finally {
+            setLoadingOlder(false);
+        }
+    }, [loadingOlder, hasMoreMessages, msgPage, t]);
+
+    const markActiveConversationRead = useCallback((convId: string) => {
+        const targetConv = conversationsRef.current.find((c) => c.id === convId);
+        if (!targetConv || targetConv.unreadCount <= 0) return;
+        setConversations((prev) =>
+            prev.map((c) => (c.id === convId ? { ...c, unreadCount: 0 } : c))
+        );
+        void messagesApi.markAsRead(convId).catch(() => {});
+    }, []);
+
+    const handleNearBottomChange = useCallback(
+        (nearBottom: boolean) => {
+            isThreadNearBottomRef.current = nearBottom;
+            if (
+                nearBottom &&
+                selectedConvIdRef.current &&
+                (typeof document === "undefined" || document.visibilityState === "visible")
+            ) {
+                markActiveConversationRead(selectedConvIdRef.current);
+            }
+        },
+        [markActiveConversationRead]
+    );
+
     useEffect(() => {
-        messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-    }, [messages.length, selectedConvId]);
+        if (typeof document === "undefined") return;
+        const onVisibilityChange = () => {
+            if (
+                document.visibilityState === "visible" &&
+                isThreadNearBottomRef.current &&
+                selectedConvIdRef.current
+            ) {
+                markActiveConversationRead(selectedConvIdRef.current);
+            }
+        };
+        document.addEventListener("visibilitychange", onVisibilityChange);
+        return () => document.removeEventListener("visibilitychange", onVisibilityChange);
+    }, [markActiveConversationRead]);
 
-    // Subscribe to realtime incoming Socket.IO DM & read receipts from external Zustand store
+    // Subscribe to realtime Socket.IO DM & read receipts from Zustand store
     useEffect(() => {
         if (!currentUser) return;
         const unsubscribe = useMessagesStore.subscribe((state, prevState) => {
             const msg = state.lastIncomingMessage;
             if (msg && msg !== prevState.lastIncomingMessage) {
-                if (msg.conversationId === selectedConvId) {
-                    setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
-                    if (msg.senderId !== currentUser.id) {
+                const isViewingSelected = msg.conversationId === selectedConvId;
+                const isVisibleAtBottom =
+                    isViewingSelected &&
+                    isThreadNearBottomRef.current &&
+                    (typeof document === "undefined" || document.visibilityState === "visible");
+
+                if (isViewingSelected) {
+                    setMessages((prev) => appendUniqueMessage(prev, msg));
+                    if (msg.senderId !== currentUser.id && isVisibleAtBottom) {
                         void messagesApi.markAsRead(msg.conversationId).catch(() => {});
                     }
                 }
 
-                setConversations((prev) => {
-                    const idx = prev.findIndex((c) => c.id === msg.conversationId);
-                    if (idx === -1) {
-                        void messagesApi.getConversations().then((list) => {
-                            if (Array.isArray(list)) setConversations(list);
-                        });
-                        return prev;
-                    }
-                    const target = prev[idx];
-                    const isUnread = msg.senderId !== currentUser.id && msg.conversationId !== selectedConvId;
-                    const updated: ConversationDto = {
-                        ...target,
-                        lastMessage: msg,
-                        lastMessageAt: msg.createdAt,
-                        unreadCount: isUnread ? target.unreadCount + 1 : target.unreadCount,
-                    };
-                    const others = prev.filter((c) => c.id !== msg.conversationId);
-                    return [updated, ...others];
-                });
+                const convExists = conversationsRef.current.some(
+                    (c) => c.id === msg.conversationId
+                );
+                if (!convExists) {
+                    void messagesApi.getConversations().then((list) => {
+                        if (Array.isArray(list)) setConversations(list);
+                    });
+                } else {
+                    setConversations((prev) => {
+                        const idx = prev.findIndex((c) => c.id === msg.conversationId);
+                        if (idx === -1) return prev;
+                        const target = prev[idx];
+                        const isUnread = msg.senderId !== currentUser.id && !isVisibleAtBottom;
+                        const updated: ConversationDto = {
+                            ...target,
+                            lastMessage: msg,
+                            lastMessageAt: msg.createdAt,
+                            unreadCount: isUnread ? target.unreadCount + 1 : 0,
+                        };
+                        const others = prev.filter((c) => c.id !== msg.conversationId);
+                        return [updated, ...others];
+                    });
+                }
             }
 
             const readEv = state.lastReadEvent;
-            if (readEv && readEv !== prevState.lastReadEvent && readEv.conversationId === selectedConvId) {
+            if (
+                readEv &&
+                readEv !== prevState.lastReadEvent &&
+                readEv.conversationId === selectedConvId
+            ) {
                 setMessages((prev) =>
                     prev.map((m) =>
                         m.recipientId === readEv.readerId && !m.readAt
@@ -205,28 +449,76 @@ export function MessagesPage() {
         return unsubscribe;
     }, [selectedConvId, currentUser]);
 
-    // Debounced user search for starting new conversations
+    // Re-sync missed conversations/messages after Socket.IO reconnects
+    useEffect(() => {
+        if (!currentUser || reconnectTick === 0) return;
+        let cancelled = false;
+        void messagesApi
+            .getConversations()
+            .then((list) => {
+                if (!cancelled && Array.isArray(list)) {
+                    setConversations(list);
+                }
+            })
+            .catch(() => {});
+
+        const activeConvId = selectedConvIdRef.current;
+        if (activeConvId) {
+            void messagesApi
+                .getMessages(activeConvId, { page: 1, limit: MESSAGES_PAGE_LIMIT })
+                .then((res) => {
+                    if (cancelled || selectedConvIdRef.current !== activeConvId) return;
+                    const latest = Array.isArray(res?.data) ? res.data : [];
+                    setMessages((prev) => {
+                        let next = prev;
+                        for (const m of latest) {
+                            next = appendUniqueMessage(next, m);
+                        }
+                        return next;
+                    });
+                })
+                .catch(() => {});
+        }
+        return () => {
+            cancelled = true;
+        };
+    }, [reconnectTick, currentUser]);
+
+    // Debounced remote user search for starting new conversations
     useEffect(() => {
         const trimmed = userQuery.trim();
-        if (!trimmed || trimmed.length < 2) {
+        const effectiveLength = trimmed.replace(/^@+/, "").length;
+        if (!trimmed || effectiveLength < 2) {
             void Promise.resolve().then(() => {
                 setSearchResults([]);
                 setSearchingUsers(false);
+                setHasSearchedUsers(false);
+                setSearchUsersError(null);
             });
             return;
         }
         let cancelled = false;
         const timer = window.setTimeout(async () => {
-            if (!cancelled) setSearchingUsers(true);
+            if (!cancelled) {
+                setSearchingUsers(true);
+                setSearchUsersError(null);
+            }
             try {
                 const list = await profilesApi.search(trimmed, 1, 6);
                 if (!cancelled) {
                     setSearchResults(
-                        (Array.isArray(list) ? list : []).filter((p) => p.id !== currentUser?.id)
+                        (Array.isArray(list) ? list : []).filter(
+                            (p) => p.id !== currentUser?.id
+                        )
                     );
+                    setHasSearchedUsers(true);
                 }
             } catch {
-                if (!cancelled) setSearchResults([]);
+                if (!cancelled) {
+                    setSearchResults([]);
+                    setSearchUsersError(t("messages.errors.searchUsers"));
+                    setHasSearchedUsers(true);
+                }
             } finally {
                 if (!cancelled) setSearchingUsers(false);
             }
@@ -235,392 +527,374 @@ export function MessagesPage() {
             cancelled = true;
             window.clearTimeout(timer);
         };
-    }, [userQuery, currentUser?.id]);
+    }, [userQuery, currentUser?.id, t]);
 
     const selectedConv = useMemo(
         () => conversations.find((c) => c.id === selectedConvId) || null,
         [conversations, selectedConvId]
     );
 
-    const handleStartChatWithUser = async (targetUser: UserProfileDto) => {
-        setErrorMsg(null);
-        setUserQuery("");
-        setSearchResults([]);
-        try {
-            const conv = await messagesApi.getOrCreateConversation(targetUser.id);
-            setConversations((prev) => {
-                const exists = prev.some((c) => c.id === conv.id);
-                return exists ? prev : [conv, ...prev];
-            });
-            setSelectedConvId(conv.id);
-        } catch (err: unknown) {
-            setErrorMsg(err instanceof Error ? err.message : "Không thể bắt đầu cuộc hội thoại.");
+    const { friendshipStatus: selectedPeerFriendshipStatus } = usePeerDossier(
+        selectedConv?.peer.id ?? null
+    );
+    const isPeerBlocked = selectedPeerFriendshipStatus === "blocked";
+
+    const filteredConversations = useMemo(
+        () => filterConversations(conversations, filter, userQuery, onlineUserIds),
+        [conversations, filter, userQuery, onlineUserIds]
+    );
+
+    const quickFriends = useMemo(
+        () => extractQuickStartFriends(friendsData, currentUser?.id, onlineUserIds),
+        [friendsData, currentUser?.id, onlineUserIds]
+    );
+
+    const totalUnread = useMemo(
+        () => conversations.reduce((sum, c) => sum + (c.unreadCount || 0), 0),
+        [conversations]
+    );
+
+    useEffect(() => {
+        if (currentUser && !loadingConvs) {
+            setUnreadCount(totalUnread);
         }
-    };
+    }, [currentUser, loadingConvs, totalUnread, setUnreadCount]);
 
-    const handleSend = async (e?: React.FormEvent) => {
-        e?.preventDefault();
-        if (!selectedConvId || !draft.trim() || sending) return;
-        const content = draft.trim();
-        setDraft("");
-        setSending(true);
-        setErrorMsg(null);
+    const typingActiveTargetRef = useRef<{ convId: string; peerId: string } | null>(null);
+    const lastTypingSentAtRef = useRef<number>(0);
+    const typingIdleTimerRef = useRef<number | null>(null);
 
-        try {
-            const saved = await messagesApi.sendMessage(selectedConvId, content);
-            setMessages((prev) => (prev.some((m) => m.id === saved.id) ? prev : [...prev, saved]));
-            setConversations((prev) => {
-                const target = prev.find((c) => c.id === selectedConvId);
-                if (!target) return prev;
-                const updated: ConversationDto = {
-                    ...target,
-                    lastMessage: saved,
-                    lastMessageAt: saved.createdAt,
+    const stopTypingNow = useCallback(() => {
+        if (typingIdleTimerRef.current !== null) {
+            window.clearTimeout(typingIdleTimerRef.current);
+            typingIdleTimerRef.current = null;
+        }
+        if (typingActiveTargetRef.current) {
+            const { convId, peerId } = typingActiveTargetRef.current;
+            typingActiveTargetRef.current = null;
+            lastTypingSentAtRef.current = 0;
+            emitDmTyping(convId, peerId, false);
+        }
+    }, []);
+
+    useEffect(() => {
+        return () => {
+            stopTypingNow();
+        };
+    }, [selectedConvId, stopTypingNow]);
+
+    const handleDraftChange = useCallback(
+        (value: string) => {
+            if (!selectedConv) return;
+            const convId = selectedConv.id;
+            draftsByConvRef.current[convId] = value;
+            setDraftsByConv((prev) => ({ ...prev, [convId]: value }));
+            if (isPeerBlocked) return;
+
+            if (!value.trim()) {
+                stopTypingNow();
+                return;
+            }
+
+            const now = Date.now();
+            const isSameTarget = typingActiveTargetRef.current?.convId === convId;
+            if (!isSameTarget || now - lastTypingSentAtRef.current >= 2500) {
+                emitDmTyping(convId, selectedConv.peer.id, true);
+                typingActiveTargetRef.current = {
+                    convId,
+                    peerId: selectedConv.peer.id,
                 };
-                return [updated, ...prev.filter((c) => c.id !== selectedConvId)];
+                lastTypingSentAtRef.current = now;
+            }
+
+            if (typingIdleTimerRef.current !== null) {
+                window.clearTimeout(typingIdleTimerRef.current);
+            }
+            typingIdleTimerRef.current = window.setTimeout(() => {
+                stopTypingNow();
+            }, 3000);
+        },
+        [selectedConv, isPeerBlocked, stopTypingNow]
+    );
+
+    const handleSend = useCallback(() => {
+        const convId = selectedConvIdRef.current;
+        if (!convId) return;
+        const content = (draftsByConvRef.current[convId] ?? "").trim();
+        if (!content) return;
+
+        stopTypingNow();
+        draftsByConvRef.current[convId] = "";
+        setDraftsByConv((prev) => ({ ...prev, [convId]: "" }));
+        setErrorMsg(null);
+        setSendingCountByConv((prev) => ({ ...prev, [convId]: (prev[convId] ?? 0) + 1 }));
+
+        const prevChain = sendQueueByConvRef.current[convId] ?? Promise.resolve();
+        const nextChain = prevChain
+            .catch(() => undefined)
+            .then(async () => {
+                try {
+                    const saved = await messagesApi.sendMessage(convId, content);
+                    if (selectedConvIdRef.current === convId) {
+                        setMessages((prev) => appendUniqueMessage(prev, saved));
+                    }
+                    setConversations((prev) => {
+                        const target = prev.find((c) => c.id === convId);
+                        if (!target) return prev;
+                        const updated: ConversationDto = {
+                            ...target,
+                            lastMessage: saved,
+                            lastMessageAt: saved.createdAt,
+                        };
+                        return [updated, ...prev.filter((c) => c.id !== convId)];
+                    });
+                } catch (err: unknown) {
+                    const currentNewDraft = draftsByConvRef.current[convId] ?? "";
+                    const restored = currentNewDraft.trim()
+                        ? `${content}\n${currentNewDraft}`
+                        : content;
+                    draftsByConvRef.current[convId] = restored;
+                    setDraftsByConv((prev) => ({ ...prev, [convId]: restored }));
+
+                    const errText =
+                        err instanceof Error ? err.message : t("messages.errors.sendMessage");
+                    if (selectedConvIdRef.current === convId) {
+                        setErrorMsg(errText);
+                    } else {
+                        toast.error(errText);
+                    }
+                    const targetConv = conversationsRef.current.find((c) => c.id === convId);
+                    if (targetConv) {
+                        void queryClient.invalidateQueries({
+                            queryKey: ["messages", "peer-friendship", targetConv.peer.id],
+                        });
+                    }
+                } finally {
+                    setSendingCountByConv((prev) => {
+                        const nextCount = Math.max(0, (prev[convId] ?? 1) - 1);
+                        if (nextCount === 0) {
+                            const copy = { ...prev };
+                            delete copy[convId];
+                            return copy;
+                        }
+                        return { ...prev, [convId]: nextCount };
+                    });
+                }
             });
-        } catch (err: unknown) {
-            setDraft(content);
-            setErrorMsg(err instanceof Error ? err.message : "Gửi tin nhắn thất bại.");
-        } finally {
-            setSending(false);
-        }
-    };
+        sendQueueByConvRef.current[convId] = nextChain;
+    }, [queryClient, stopTypingNow, t]);
+
+    const handleSendSquadInvite = useCallback(
+        async (squadId: string) => {
+            const convId = selectedConvIdRef.current;
+            if (!convId || sendingInviteRef.current) return;
+            stopTypingNow();
+            sendingInviteRef.current = true;
+            setSendingInvite(true);
+            setErrorMsg(null);
+
+            try {
+                const saved = await messagesApi.sendMessage(convId, "", squadId);
+                if (selectedConvIdRef.current === convId) {
+                    setMessages((prev) => appendUniqueMessage(prev, saved));
+                }
+                setConversations((prev) => {
+                    const target = prev.find((c) => c.id === convId);
+                    if (!target) return prev;
+                    const updated: ConversationDto = {
+                        ...target,
+                        lastMessage: saved,
+                        lastMessageAt: saved.createdAt,
+                    };
+                    return [updated, ...prev.filter((c) => c.id !== convId)];
+                });
+            } catch (err: unknown) {
+                const errText =
+                    err instanceof Error ? err.message : t("messages.errors.sendMessage");
+                if (selectedConvIdRef.current === convId) {
+                    setErrorMsg(errText);
+                } else {
+                    toast.error(errText);
+                }
+                void refetchMySquads();
+            } finally {
+                sendingInviteRef.current = false;
+                setSendingInvite(false);
+            }
+        },
+        [refetchMySquads, stopTypingNow, t]
+    );
+
+    const handleJoinSquad = useCallback(
+        async (squadId: string) => {
+            if (!squadId || joiningSquadId) return;
+            const convId = selectedConvIdRef.current;
+            setJoiningSquadId(squadId);
+            try {
+                const updatedSquad = await squadsApi.join(squadId);
+                setMessages((prev) =>
+                    prev.map((m) =>
+                        m.squadId === squadId && m.squadInvite
+                            ? {
+                                  ...m,
+                                  squadInvite: {
+                                      ...m.squadInvite,
+                                      isJoined: true,
+                                      memberCount:
+                                          updatedSquad?.memberCount ??
+                                          m.squadInvite.memberCount + 1,
+                                      status: updatedSquad?.status ?? m.squadInvite.status,
+                                  },
+                              }
+                            : m
+                    )
+                );
+                void queryClient.invalidateQueries({ queryKey: ["squads"] });
+                toast.success(t("messages.toasts.squadJoined"));
+            } catch (err: unknown) {
+                toast.error(
+                    err instanceof Error ? err.message : t("messages.toasts.squadJoinError")
+                );
+                void queryClient.invalidateQueries({ queryKey: ["squads"] });
+                if (convId) {
+                    void messagesApi
+                        .getMessages(convId, { page: 1, limit: MESSAGES_PAGE_LIMIT })
+                        .then((res) => {
+                            if (selectedConvIdRef.current !== convId) return;
+                            const fresh = Array.isArray(res?.data) ? res.data : [];
+                            if (!fresh.length) return;
+                            const freshById = new Map(fresh.map((m) => [m.id, m]));
+                            setMessages((prev) => prev.map((m) => freshById.get(m.id) ?? m));
+                        })
+                        .catch(() => {});
+                }
+            } finally {
+                setJoiningSquadId(null);
+            }
+        },
+        [joiningSquadId, queryClient, t]
+    );
+
+    const handleOpenProfile = useCallback(
+        (username: string) => {
+            navigate({
+                to: "/profile/$userId",
+                params: { userId: `@${username}` },
+            });
+        },
+        [navigate]
+    );
+
+    const handleOpenSquad = useCallback(() => {
+        navigate({ to: "/squad" });
+    }, [navigate]);
 
     if (!authLoading && !currentUser) {
         return (
-            <div className="max-w-lg mx-auto my-12 p-8 rounded-2xl bg-surface border border-border text-center space-y-4">
-                <ChatCircleDots className="size-10 text-primary mx-auto" />
-                <h2 className="text-lg font-extrabold text-text">Đăng nhập để sử dụng Tin nhắn</h2>
-                <p className="text-xs text-text-muted">
-                    Trò chuyện trực tiếp 1-1 với bạn bè và đồng đội trên Ludon theo thời gian thực.
-                </p>
-                <button
-                    type="button"
-                    onClick={() => navigate({ to: "/auth" })}
-                    className="px-5 py-2 rounded-xl bg-primary hover:bg-primary-hover text-white text-xs font-bold cursor-pointer"
-                >
-                    Đăng nhập ngay
-                </button>
+            <div className="w-full h-full flex items-center justify-center bg-bg px-6">
+                <div className="max-w-md w-full p-8 rounded-3xl bg-surface text-center space-y-4">
+                    <div className="w-14 h-14 rounded-2xl bg-primary-soft text-primary flex items-center justify-center mx-auto">
+                        <ChatCircleDots className="size-7" />
+                    </div>
+                    <div className="space-y-1.5">
+                        <h2 className="text-lg font-bold text-text">
+                            {t("messages.authGate.title")}
+                        </h2>
+                        <p className="text-sm text-text-muted leading-relaxed">
+                            {t("messages.authGate.description")}
+                        </p>
+                    </div>
+                    <button
+                        type="button"
+                        onClick={() => navigate({ to: "/auth" })}
+                        className="px-6 py-2.5 rounded-xl bg-primary hover:bg-primary-hover text-white text-sm font-semibold cursor-pointer"
+                    >
+                        {t("messages.authGate.signInButton")}
+                    </button>
+                </div>
             </div>
         );
     }
 
-    const isPeerOnline = (peerId: string, fallback: boolean) =>
-        peerId in onlineUserIds ? onlineUserIds[peerId] : fallback;
+    const selectedPeerOnline = selectedConv
+        ? isConversationPeerOnline(selectedConv, onlineUserIds)
+        : false;
+    const isSelectedPeerTyping = Boolean(
+        selectedConv && typingByConversation[selectedConv.id] === selectedConv.peer.id
+    );
+    const activeDraft = selectedConvId ? (draftsByConv[selectedConvId] ?? "") : "";
+    const isSendingSelected =
+        Boolean(selectedConvId && (sendingCountByConv[selectedConvId] ?? 0) > 0) || sendingInvite;
 
     return (
-        <div className="w-full h-[calc(100vh-5.5rem)] flex rounded-2xl bg-surface border border-border/80 overflow-hidden shadow-xl">
-            {/* LEFT: CONVERSATIONS SIDEBAR */}
-            <aside
-                className={`${
-                    selectedConvId ? "hidden md:flex" : "flex"
-                } w-full md:w-80 lg:w-88 shrink-0 flex-col border-r border-border/80 bg-surface`}
-            >
-                <div className="p-4 border-b border-border/70 space-y-3">
-                    <div className="flex items-center justify-between">
-                        <h1 className="text-base font-black text-text flex items-center gap-2">
-                            <ChatCircleDots className="size-5 text-primary" />
-                            <span>Tin nhắn</span>
-                        </h1>
-                        <span className="text-[11px] font-bold text-text-muted">
-                            {conversations.length} hội thoại
-                        </span>
-                    </div>
+        <div className="w-full h-full flex bg-bg overflow-hidden md:p-3 lg:p-3.5 md:gap-3 lg:gap-3.5">
+            <ConversationSidebar
+                conversations={conversations}
+                filteredConversations={filteredConversations}
+                loadingConvs={loadingConvs}
+                selectedConvId={selectedConvId}
+                currentUserId={currentUser?.id}
+                onlineUserIds={onlineUserIds}
+                typingByConversation={typingByConversation}
+                totalUnread={totalUnread}
+                filter={filter}
+                onFilterChange={setFilter}
+                userQuery={userQuery}
+                onUserQueryChange={setUserQuery}
+                searchResults={searchResults}
+                searchingUsers={searchingUsers}
+                hasSearchedUsers={hasSearchedUsers}
+                searchUsersError={searchUsersError}
+                quickFriends={quickFriends}
+                onSelectConversation={handleSelectConversation}
+                onStartChatWithUserId={(id) => void openConversationByUserId(id)}
+            />
 
-                    {/* Search people to start DM */}
-                    <div className="relative">
-                        <MagnifyingGlass className="size-3.5 text-text-faint absolute left-3 top-1/2 -translate-y-1/2" />
-                        <input
-                            type="text"
-                            value={userQuery}
-                            onChange={(e) => setUserQuery(e.target.value)}
-                            placeholder="Tìm tên hoặc @username để nhắn..."
-                            className="w-full bg-surface-inner rounded-xl pl-8 pr-3 py-2 text-xs text-text placeholder:text-text-faint focus:outline-none focus:ring-1 focus:ring-primary"
-                        />
-                        {searchingUsers && (
-                            <CircleNotch className="size-3.5 animate-spin text-primary absolute right-3 top-1/2 -translate-y-1/2" />
-                        )}
-                    </div>
+            <ChatThread
+                selectedConv={selectedConv}
+                isPeerOnline={selectedPeerOnline}
+                isPeerTyping={isSelectedPeerTyping}
+                isPeerBlocked={isPeerBlocked}
+                currentUserId={currentUser?.id}
+                messages={messages}
+                loadingMsgs={loadingMsgs}
+                hasMoreMessages={hasMoreMessages}
+                loadingOlder={loadingOlder}
+                draft={activeDraft}
+                sending={isSendingSelected}
+                sendingInvite={sendingInvite}
+                errorMsg={errorMsg}
+                isDossierOpen={isDossierOpen}
+                quickFriends={quickFriends}
+                myOpenSquads={myOpenSquads}
+                joiningSquadId={joiningSquadId}
+                onBack={() => {
+                    openRequestSeqRef.current += 1;
+                    setErrorMsg(null);
+                    setSelectedConvId(null);
+                }}
+                onToggleDossier={() => setIsDossierOpen((v) => !v)}
+                onOpenProfile={handleOpenProfile}
+                onOpenSquad={handleOpenSquad}
+                onLoadOlder={handleLoadOlder}
+                onDraftChange={handleDraftChange}
+                onSend={handleSend}
+                onSendSquadInvite={(squadId) => void handleSendSquadInvite(squadId)}
+                onJoinSquad={(squadId) => void handleJoinSquad(squadId)}
+                onOpenInvitePicker={() => void refetchMySquads()}
+                onNearBottomChange={handleNearBottomChange}
+                onDismissError={() => setErrorMsg(null)}
+                onStartChatWithUserId={(id) => void openConversationByUserId(id)}
+            />
 
-                    {searchResults.length > 0 && (
-                        <div className="rounded-xl bg-surface-inner border border-border/70 divide-y divide-border/40 overflow-hidden">
-                            {searchResults.map((u) => (
-                                <button
-                                    key={u.id}
-                                    type="button"
-                                    onClick={() => handleStartChatWithUser(u)}
-                                    className="w-full flex items-center gap-2.5 px-3 py-2 hover:bg-surface-hover text-left transition-colors cursor-pointer"
-                                >
-                                    <UserAvatar
-                                        src={u.avatarUrl}
-                                        name={u.name || u.username}
-                                        className="w-7 h-7 shrink-0"
-                                        textClassName="text-[11px]"
-                                    />
-                                    <div className="min-w-0 flex-1">
-                                        <p className="text-xs font-bold text-text truncate">
-                                            {u.name || u.username}
-                                        </p>
-                                        <p className="text-[10px] text-primary truncate">@{u.username}</p>
-                                    </div>
-                                    <UserPlus className="size-3.5 text-text-muted shrink-0" />
-                                </button>
-                            ))}
-                        </div>
-                    )}
-                </div>
-
-                {/* Conversation List */}
-                <div className="flex-1 overflow-y-auto divide-y divide-border/30">
-                    {loadingConvs ? (
-                        <div className="p-6 text-center text-xs text-text-muted">
-                            <CircleNotch className="size-5 animate-spin text-primary mx-auto mb-2" />
-                            Đang tải hội thoại...
-                        </div>
-                    ) : conversations.length === 0 ? (
-                        <div className="p-8 text-center space-y-2">
-                            <ChatCircleDots className="size-8 text-text-faint mx-auto" />
-                            <p className="text-xs font-bold text-text-muted">Chưa có tin nhắn nào</p>
-                            <p className="text-[11px] text-text-faint">
-                                Tìm tên người chơi ở ô phía trên để bắt đầu trò chuyện 1-1.
-                            </p>
-                        </div>
-                    ) : (
-                        conversations.map((conv) => {
-                            const online = isPeerOnline(conv.peer.id, conv.isOnline);
-                            const isSelected = conv.id === selectedConvId;
-                            return (
-                                <button
-                                    key={conv.id}
-                                    type="button"
-                                    onClick={() => setSelectedConvId(conv.id)}
-                                    className={`w-full flex items-center gap-3 px-4 py-3 text-left transition-colors cursor-pointer ${
-                                        isSelected
-                                            ? "bg-primary/10 border-l-2 border-primary"
-                                            : "hover:bg-surface-hover/60"
-                                    }`}
-                                >
-                                    <div className="relative shrink-0">
-                                        <UserAvatar
-                                            src={conv.peer.avatarUrl}
-                                            name={conv.peer.name}
-                                            className="w-10 h-10"
-                                            textClassName="text-xs"
-                                        />
-                                        <span
-                                            className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full ring-2 ring-surface ${
-                                                online ? "bg-emerald-500" : "bg-text-faint/40"
-                                            }`}
-                                        />
-                                    </div>
-                                    <div className="min-w-0 flex-1">
-                                        <div className="flex items-center justify-between gap-2">
-                                            <span className="text-xs font-bold text-text truncate">
-                                                {conv.peer.name}
-                                            </span>
-                                            {conv.lastMessage && (
-                                                <span className="text-[10px] text-text-faint shrink-0">
-                                                    {formatTimeAgo(conv.lastMessage.createdAt)}
-                                                </span>
-                                            )}
-                                        </div>
-                                        <div className="flex items-center justify-between gap-2 mt-0.5">
-                                            <p className="text-[11px] text-text-muted truncate">
-                                                {conv.lastMessage
-                                                    ? `${
-                                                          conv.lastMessage.senderId === currentUser?.id
-                                                              ? "Bạn: "
-                                                              : ""
-                                                      }${conv.lastMessage.content}`
-                                                    : `@${conv.peer.username}`}
-                                            </p>
-                                            {conv.unreadCount > 0 && (
-                                                <span className="px-1.5 py-0.5 rounded-full bg-primary text-white text-[10px] font-black shrink-0">
-                                                    {conv.unreadCount}
-                                                </span>
-                                            )}
-                                        </div>
-                                    </div>
-                                </button>
-                            );
-                        })
-                    )}
-                </div>
-            </aside>
-
-            {/* RIGHT: ACTIVE CHAT THREAD */}
-            <section
-                className={`${
-                    selectedConvId ? "flex" : "hidden md:flex"
-                } flex-1 flex-col min-w-0 bg-bg/40`}
-            >
-                {selectedConv ? (
-                    <>
-                        {/* Thread Header */}
-                        <div className="px-4 py-3 border-b border-border/80 bg-surface flex items-center justify-between gap-3">
-                            <div className="flex items-center gap-3 min-w-0">
-                                <button
-                                    type="button"
-                                    onClick={() => setSelectedConvId(null)}
-                                    className="md:hidden w-8 h-8 rounded-lg hover:bg-surface-hover flex items-center justify-center text-text-muted cursor-pointer"
-                                >
-                                    <ArrowLeft className="size-4" />
-                                </button>
-                                <div
-                                    onClick={() =>
-                                        navigate({
-                                            to: "/profile/$userId",
-                                            params: { userId: `@${selectedConv.peer.username}` },
-                                        })
-                                    }
-                                    className="flex items-center gap-2.5 cursor-pointer min-w-0 group"
-                                >
-                                    <div className="relative shrink-0">
-                                        <UserAvatar
-                                            src={selectedConv.peer.avatarUrl}
-                                            name={selectedConv.peer.name}
-                                            className="w-9 h-9"
-                                            textClassName="text-xs"
-                                        />
-                                        <span
-                                            className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full ring-2 ring-surface ${
-                                                isPeerOnline(selectedConv.peer.id, selectedConv.isOnline)
-                                                    ? "bg-emerald-500"
-                                                    : "bg-text-faint/40"
-                                            }`}
-                                        />
-                                    </div>
-                                    <div className="min-w-0">
-                                        <p className="text-sm font-bold text-text truncate group-hover:text-primary transition-colors">
-                                            {selectedConv.peer.name}
-                                        </p>
-                                        <p className="text-[11px] text-text-muted flex items-center gap-1.5">
-                                            <span>@{selectedConv.peer.username}</span>
-                                            <span>·</span>
-                                            <span
-                                                className={
-                                                    isPeerOnline(selectedConv.peer.id, selectedConv.isOnline)
-                                                        ? "text-emerald-400 font-semibold"
-                                                        : "text-text-faint"
-                                                }
-                                            >
-                                                {isPeerOnline(selectedConv.peer.id, selectedConv.isOnline)
-                                                    ? "Đang trực tuyến"
-                                                    : "Ngoại tuyến"}
-                                            </span>
-                                        </p>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-
-                        {errorMsg && (
-                            <div className="mx-4 mt-3 px-3.5 py-2 rounded-xl bg-rose-500/10 text-rose-400 text-xs font-semibold">
-                                {errorMsg}
-                            </div>
-                        )}
-
-                        {/* Messages Scroll Area */}
-                        <div className="flex-1 overflow-y-auto px-4 py-4 space-y-2.5">
-                            {loadingMsgs ? (
-                                <div className="h-full flex items-center justify-center text-xs text-text-muted gap-2">
-                                    <CircleNotch className="size-4 animate-spin text-primary" />
-                                    <span>Đang tải tin nhắn...</span>
-                                </div>
-                            ) : messages.length === 0 ? (
-                                <div className="h-full flex flex-col items-center justify-center text-center text-xs text-text-muted space-y-1">
-                                    <p className="font-bold text-text">Hãy gửi lời chào đầu tiên!</p>
-                                    <p className="text-text-faint">
-                                        Bắt đầu cuộc trò chuyện với {selectedConv.peer.name}.
-                                    </p>
-                                </div>
-                            ) : (
-                                messages.map((msg) => {
-                                    const isMine = msg.senderId === currentUser?.id;
-                                    return (
-                                        <div
-                                            key={msg.id}
-                                            className={`flex ${isMine ? "justify-end" : "justify-start"}`}
-                                        >
-                                            <div
-                                                className={`max-w-[78%] sm:max-w-[68%] px-3.5 py-2 rounded-2xl text-xs sm:text-sm leading-relaxed break-words whitespace-pre-wrap shadow-xs ${
-                                                    isMine
-                                                        ? "bg-primary text-white rounded-br-md"
-                                                        : "bg-surface border border-border/60 text-text rounded-bl-md"
-                                                }`}
-                                            >
-                                                <p>{msg.content}</p>
-                                                <div
-                                                    className={`mt-1 flex items-center justify-end gap-1 text-[10px] ${
-                                                        isMine ? "text-white/75" : "text-text-faint"
-                                                    }`}
-                                                >
-                                                    <span>
-                                                        {new Date(msg.createdAt).toLocaleTimeString([], {
-                                                            hour: "2-digit",
-                                                            minute: "2-digit",
-                                                        })}
-                                                    </span>
-                                                    {isMine &&
-                                                        (msg.readAt ? (
-                                                            <Checks className="size-3" />
-                                                        ) : (
-                                                            <Check className="size-3" />
-                                                        ))}
-                                                </div>
-                                            </div>
-                                        </div>
-                                    );
-                                })
-                            )}
-                            <div ref={messagesEndRef} />
-                        </div>
-
-                        {/* Message Composer */}
-                        <form
-                            onSubmit={handleSend}
-                            className="p-3 border-t border-border/80 bg-surface flex items-center gap-2"
-                        >
-                            <input
-                                type="text"
-                                value={draft}
-                                onChange={(e) => setDraft(e.target.value)}
-                                maxLength={2000}
-                                placeholder={`Nhắn tin cho ${selectedConv.peer.name}...`}
-                                className="flex-1 bg-surface-inner rounded-xl px-4 py-2.5 text-xs sm:text-sm text-text placeholder:text-text-faint focus:outline-none focus:ring-1 focus:ring-primary"
-                            />
-                            <button
-                                type="submit"
-                                disabled={!draft.trim() || sending}
-                                className="h-10 px-4 rounded-xl bg-primary hover:bg-primary-hover disabled:opacity-50 text-white font-bold text-xs flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
-                            >
-                                {sending ? (
-                                    <CircleNotch className="size-4 animate-spin" />
-                                ) : (
-                                    <PaperPlaneRight className="size-4" />
-                                )}
-                                <span className="hidden sm:inline">Gửi</span>
-                            </button>
-                        </form>
-                    </>
-                ) : (
-                    <div className="h-full flex flex-col items-center justify-center p-8 text-center space-y-3">
-                        {errorMsg && (
-                            <div className="px-4 py-2 rounded-xl bg-rose-500/10 text-rose-400 text-xs font-semibold">
-                                {errorMsg}
-                            </div>
-                        )}
-                        <div className="w-14 h-14 rounded-2xl bg-primary/10 text-primary flex items-center justify-center">
-                            <ChatCircleDots className="size-7" />
-                        </div>
-                        <h2 className="text-base font-extrabold text-text">Tin nhắn trực tiếp</h2>
-                        <p className="text-xs text-text-muted max-w-xs leading-relaxed">
-                            Chọn một cuộc hội thoại bên trái hoặc tìm kiếm người chơi để bắt đầu nhắn tin realtime.
-                        </p>
-                    </div>
-                )}
-            </section>
+            <PeerDossierPanel
+                conversation={selectedConv}
+                isOnline={selectedPeerOnline}
+                isOpen={Boolean(selectedConv) && isDossierOpen}
+                onClose={() => setIsDossierOpen(false)}
+                onOpenProfile={handleOpenProfile}
+                onOpenSquad={handleOpenSquad}
+            />
         </div>
     );
 }

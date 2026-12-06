@@ -109,6 +109,7 @@ export function useCreatePostMutation() {
 export function useUpdatePostMutation() {
     const queryClient = useQueryClient();
     return useMutation({
+        meta: { suppressGlobalToast: true },
         mutationFn: ({ id, data }: { id: string | number; data: UpdatePostDto }) =>
             postsApi.updatePost(id, data),
         onSuccess: (_data, { id }) => {
@@ -121,6 +122,7 @@ export function useUpdatePostMutation() {
 export function useDeletePostMutation() {
     const queryClient = useQueryClient();
     return useMutation({
+        meta: { suppressGlobalToast: true },
         mutationFn: (id: string | number) => postsApi.deletePost(id),
         onSuccess: (_data, id) => {
             void queryClient.invalidateQueries({ queryKey: QUERY_KEYS.postById(String(id)) });
@@ -132,12 +134,32 @@ export function useDeletePostMutation() {
 // -------------------------------------------------------------
 // 4. Hooks for Comments
 // -------------------------------------------------------------
-export function useCommentsQuery(postId: string, page = 1, limit = 6) {
+export function useCommentsQuery(postId: string, page = 1, limit = 6, sortBy?: "top" | "newest") {
     return useQuery({
-        queryKey: QUERY_KEYS.comments(postId, { page, limit }),
-        queryFn: () => commentsApi.getRootComments({ postId, page, limit }),
+        queryKey: QUERY_KEYS.comments(postId, { page, limit, sortBy }),
+        queryFn: () => commentsApi.getRootComments({ postId, page, limit, sortBy }),
         enabled: Boolean(postId),
         placeholderData: keepPreviousData,
+    });
+}
+
+export function useInfiniteCommentsQuery(postId: string, sortBy: "top" | "newest" = "top", limit = 6) {
+    return useInfiniteQuery({
+        queryKey: QUERY_KEYS.comments(postId, { sortBy, limit, infinite: true }),
+        queryFn: ({ pageParam = 1 }) =>
+            commentsApi.getRootComments({ postId, page: pageParam as number, limit, sortBy }),
+        initialPageParam: 1,
+        getNextPageParam: (lastPage, _allPages, lastPageParam) => {
+            if (lastPage?.meta && typeof lastPage.meta.page === "number" && typeof lastPage.meta.totalPages === "number") {
+                return lastPage.meta.page < lastPage.meta.totalPages ? lastPage.meta.page + 1 : undefined;
+            }
+            const items = Array.isArray(lastPage?.data) ? lastPage.data : [];
+            if (items.length < limit) {
+                return undefined;
+            }
+            return (typeof lastPageParam === "number" ? lastPageParam : 1) + 1;
+        },
+        enabled: Boolean(postId),
     });
 }
 
@@ -154,12 +176,14 @@ export function useReplyCommentsQuery(parentId: string | number, cursor?: string
 
 export function useCreateCommentMutation() {
     return useMutation({
+        meta: { suppressGlobalToast: true },
         mutationFn: (data: CreateCommentDto) => commentsApi.create(data),
     });
 }
 
 export function useUpdateCommentMutation() {
     return useMutation({
+        meta: { suppressGlobalToast: true },
         mutationFn: ({ id, content }: { id: string; content: string }) =>
             commentsApi.update(id, { content }),
     });
@@ -167,6 +191,7 @@ export function useUpdateCommentMutation() {
 
 export function useDeleteCommentMutation() {
     return useMutation({
+        meta: { suppressGlobalToast: true },
         mutationFn: (id: string) => commentsApi.delete(id),
     });
 }
@@ -194,6 +219,7 @@ export function useReportsQuery(
 export function useCreateReportMutation() {
     const queryClient = useQueryClient();
     return useMutation({
+        meta: { suppressGlobalToast: true },
         mutationFn: (data: CreateReportDto) => reportsApi.create(data),
         onSuccess: () => {
             void queryClient.invalidateQueries({ queryKey: QUERY_KEYS.reports() });

@@ -90,22 +90,16 @@ export const AuthPage = () => {
             startPageTransition(() => {
                 navigate({ to: "/" });
             });
-        }, 1100);
+        }, 300);
         return () => clearTimeout(timer);
     }, [spawnedUser, navigate, startPageTransition]);
 
     const loadingStatusText =
         loadingPhase === 0
-            ? language === "vi"
-                ? "Đang chuẩn bị không gian gaming của bạn..."
-                : "Preparing your gaming space..."
+            ? t("auth.loadingSpace")
             : loadingPhase === 1
-              ? language === "vi"
-                  ? "Đang tải hồ sơ của bạn..."
-                  : "Loading your profile..."
-              : language === "vi"
-                ? "Đang đồng bộ thư viện game..."
-                : "Syncing game library...";
+              ? t("auth.loadingProfile")
+              : t("auth.loadingLibrary");
 
     const handleOpenLegal = (doc: LegalDocType) => {
         setActiveLegalDoc(doc);
@@ -166,11 +160,7 @@ export const AuthPage = () => {
             persistAuthTokens(accessToken, refreshToken);
 
             if (!accessToken || !userProfile) {
-                throw new Error(
-                    t("auth.errSystemConnection", {
-                        defaultValue: "Không thể đăng nhập bằng Google lúc này. Vui lòng đăng nhập bằng Email & Mật khẩu.",
-                    })
-                );
+                throw new Error(t("auth.errGoogleLoginFail"));
             }
 
             const userObj = buildAuthUserFromProfile(userProfile, {
@@ -220,7 +210,6 @@ export const AuthPage = () => {
             role: "user",
             isVerified: true,
         };
-        const minDelay = new Promise((resolve) => setTimeout(resolve, 2800));
 
         try {
             const res = await authApi.login({
@@ -256,7 +245,6 @@ export const AuthPage = () => {
                 loginStoreAction(userObj, extracted.accessToken, extracted.refreshToken);
             }
 
-            await minDelay;
             setIsLoading(false);
             setSpawnedUser(userObj);
         } catch (err: unknown) {
@@ -307,13 +295,18 @@ export const AuthPage = () => {
             role: "user",
             isVerified: true,
         };
-        const minDelay = new Promise((resolve) => setTimeout(resolve, 2000));
 
         try {
             await authApi.register({
                 email: formData.email.trim(),
                 password: formData.password,
             });
+
+            try {
+                localStorage.setItem("ludon_needs_onboarding", "1");
+            } catch {
+                // Ignore storage errors
+            }
 
             let accessToken: string | undefined;
             let refreshToken: string | undefined;
@@ -350,20 +343,18 @@ export const AuthPage = () => {
 
             if (accessToken) {
                 loginStoreAction(userObj, accessToken, refreshToken);
-                await minDelay;
                 setIsLoading(false);
                 setSpawnedUser(userObj);
             } else {
-                await minDelay;
                 setIsLoading(false);
                 setSuccessMessage(t("auth.msgRegisterSuccess", { defaultValue: "Đăng ký thành công! Vui lòng đăng nhập." }));
-                setTimeout(() => switchMode("login"), 1500);
+                setTimeout(() => switchMode("login"), 1200);
             }
         } catch (err: unknown) {
             setServerError(
                 extractAuthErrorMessage(
                     err,
-                    t("auth.errRegisterFailed", { defaultValue: "Đăng ký không thành công. Vui lòng thử lại." })
+                    t("auth.errRegisterFail")
                 )
             );
             setIsLoading(false);
@@ -398,25 +389,47 @@ export const AuthPage = () => {
     };
 
     const handleVerifyEmail = async () => {
-        if (!formData.otpCode.trim()) {
+        const otp = formData.otpCode.trim();
+        if (!otp) {
             setServerError(t("auth.errOtpLength", { defaultValue: "Vui lòng nhập mã xác thực OTP." }));
             return;
         }
         startLoadingWithTransition();
-        const minDelay = new Promise((resolve) => setTimeout(resolve, 1500));
         try {
-            await authApi.verifyEmail(formData.otpCode.trim());
-            setSuccessMessage(t("auth.msgVerifySuccess", { defaultValue: "Xác thực email thành công! Tài khoản của bạn đã sẵn sàng." }));
-            const verifiedUser: AuthUser = {
-                id: "usr_v_" + Math.random().toString(36).substring(2, 9),
-                email: formData.email || "gamer@ludon.com",
-                username: formData.username || "VerifiedGamer",
-                isVerified: true,
-            };
-            loginStoreAction(verifiedUser);
-            await minDelay;
+            await authApi.verifyEmail(otp);
+            const { user: existingUser, accessToken: existingToken, updateUser } = useAuthStore.getState();
+
+            if (existingUser && existingToken) {
+                let refreshedUser: AuthUser = { ...existingUser, isVerified: true };
+                try {
+                    const me = await profilesApi.getMyProfile();
+                    if (me && me.id) {
+                        refreshedUser = buildAuthUserFromProfile(
+                            me as unknown as Record<string, unknown>,
+                            refreshedUser
+                        );
+                        refreshedUser.isVerified = true;
+                    }
+                } catch {
+                    // Fall back to updating verified flag on existing authenticated user
+                }
+                updateUser(refreshedUser);
+                setSuccessMessage(t("auth.msgVerifySuccess", { defaultValue: "Xác thực email thành công! Tài khoản của bạn đã sẵn sàng." }));
+                setIsLoading(false);
+                setSpawnedUser(refreshedUser);
+                return;
+            }
+
+            // User is not signed in with a real session: switch cleanly to login
             setIsLoading(false);
-            setSpawnedUser(verifiedUser);
+            setMode("login");
+            setFormData((prev) => ({ ...EMPTY_FORM, email: prev.email }));
+            setServerError(null);
+            setSuccessMessage(
+                t("auth.msgVerifySuccessLogin", {
+                    defaultValue: "Xác thực email thành công! Vui lòng đăng nhập để tiếp tục.",
+                })
+            );
         } catch (err: unknown) {
             setServerError(
                 extractAuthErrorMessage(
@@ -429,6 +442,15 @@ export const AuthPage = () => {
     };
 
     const handleResetPassword = async () => {
+        const recoveryCode = formData.otpCode.trim();
+        if (!recoveryCode) {
+            setServerError(
+                t("auth.errResetTokenRequired", {
+                    defaultValue: "Vui lòng nhập mã khôi phục đã được gửi tới email của bạn.",
+                })
+            );
+            return;
+        }
         const pwdCheck = checkPasswordRequirements(formData.password);
         if (pwdCheck.isOverMax) {
             setServerError(t("auth.errPasswordMaxExceeded", { defaultValue: "Mật khẩu không được vượt quá 72 ký tự." }));
@@ -446,7 +468,7 @@ export const AuthPage = () => {
         startLoadingWithTransition();
         try {
             await authApi.resetPassword({
-                token: formData.otpCode.trim() || "token",
+                token: recoveryCode,
                 newPassword: formData.password,
             });
             setSuccessMessage(
@@ -496,13 +518,12 @@ export const AuthPage = () => {
 
             <main className="relative z-10 flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-10 flex items-center justify-center">
                 {spawnedUser ? (
-                    <AuthSuccessStage user={spawnedUser} mode={mode} language={language} isExiting={isExiting} />
+                    <AuthSuccessStage user={spawnedUser} mode={mode} isExiting={isExiting} t={t} />
                 ) : isLoading ? (
-                    <AuthLoadingStage language={language} statusText={loadingStatusText} />
+                    <AuthLoadingStage statusText={loadingStatusText} t={t} />
                 ) : (
                     <AuthFormCard
                         mode={mode}
-                        language={language}
                         enableOAuth={ENABLE_OAUTH}
                         isLoading={isLoading}
                         isShowPassword={isShowPassword}

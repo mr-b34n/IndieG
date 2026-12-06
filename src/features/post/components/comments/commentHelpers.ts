@@ -1,6 +1,85 @@
 import { formatTimeAgo } from "@/shared/utils/formatTimeAgo";
+import { translate } from "@/shared/hooks/useTranslate";
 import type { CommentEntity } from "@/shared/api/types";
-import type { CommentData } from "./types";
+import type { CommentData, CommentPatchMap } from "./types";
+
+export const DELETED_COMMENT_TOMBSTONE = "[Comment deleted]";
+export const DELETED_COMMENT_TOMBSTONE_VI = "[Bình luận đã bị xóa]";
+export const DELETED_COMMENT_TOMBSTONES = new Set<string>([
+    DELETED_COMMENT_TOMBSTONE,
+    DELETED_COMMENT_TOMBSTONE_VI,
+    "[deleted]",
+]);
+
+export function getDeletedCommentTombstone(): string {
+    return translate("comment.deletedTombstone", { defaultValue: DELETED_COMMENT_TOMBSTONE });
+}
+
+export function isDeletedCommentContent(content?: string | null): boolean {
+    if (!content) return false;
+    const trimmed = content.trim();
+    return (
+        DELETED_COMMENT_TOMBSTONES.has(trimmed) ||
+        trimmed === getDeletedCommentTombstone()
+    );
+}
+
+export function applyCommentPatches(
+    list: CommentData[],
+    patches?: CommentPatchMap
+): CommentData[] {
+    if (!patches || Object.keys(patches).length === 0) return list;
+
+    return list
+        .filter((item) => !patches[String(item.id)]?.deleted)
+        .map((item) => {
+            const patch = patches[String(item.id)];
+            const existingReplies = item.replies || [];
+            const addedReplies = patch?.addedReplies || [];
+            const mergedReplies = [...existingReplies];
+            for (const added of addedReplies) {
+                if (!mergedReplies.some((r) => String(r.id) === String(added.id))) {
+                    mergedReplies.push(added);
+                }
+            }
+            const nextReplies =
+                mergedReplies.length > 0 ? applyCommentPatches(mergedReplies, patches) : undefined;
+
+            const nextReplyCount =
+                addedReplies.length > 0
+                    ? Math.max(item.replyCount ?? existingReplies.length, existingReplies.length) +
+                      addedReplies.filter((a) => !existingReplies.some((e) => String(e.id) === String(a.id))).length
+                    : item.replyCount;
+
+            if (patch?.tombstoned) {
+                return {
+                    ...item,
+                    content: DELETED_COMMENT_TOMBSTONE,
+                    image: undefined,
+                    replies: nextReplies,
+                    replyCount: nextReplyCount,
+                };
+            }
+
+            return {
+                ...item,
+                ...(patch?.content !== undefined ? { content: patch.content } : {}),
+                replies: nextReplies,
+                replyCount: nextReplyCount,
+            };
+        });
+}
+
+export function findCommentInTree(list: CommentData[], targetId: string | number): CommentData | null {
+    for (const item of list) {
+        if (String(item.id) === String(targetId)) return item;
+        if (item.replies && item.replies.length > 0) {
+            const found = findCommentInTree(item.replies, targetId);
+            if (found) return found;
+        }
+    }
+    return null;
+}
 
 export const sortComments = (list: CommentData[], sort: "top" | "newest" = "top"): CommentData[] => {
     return [...list]
@@ -58,9 +137,10 @@ export function mapCommentEntityToCommentData(c: CommentEntity, parentDepth?: nu
         status?: string;
     } | null;
 
+    const memberFallback = translate("comment.memberFallback");
     const authorName = authorObj
-        ? (authorObj.name || authorObj.displayName || authorObj.username || "Thành viên")
-        : (typeof c.author === "string" && c.author.trim() ? c.author : ((c as { authorName?: string }).authorName || (c.authorId ? `User_${c.authorId.slice(-4)}` : "Thành viên")));
+        ? (authorObj.name || authorObj.displayName || authorObj.username || memberFallback)
+        : (typeof c.author === "string" && c.author.trim() ? c.author : ((c as { authorName?: string }).authorName || (c.authorId ? `User_${c.authorId.slice(-4)}` : memberFallback)));
 
     const authorAvatar = authorObj
         ? (authorObj.avatarUrl || authorObj.avatar || authorObj.avatar_url || "")
@@ -109,7 +189,7 @@ export function mapCommentEntityToCommentData(c: CommentEntity, parentDepth?: nu
         parentId: c.parentId ?? (typeof c.parent === "string" ? c.parent : (c.parent?.id ?? null)),
         depth: currentDepth,
         content: c.content || "",
-        timeAgo: c.createdAt ? formatTimeAgo(c.createdAt) : "Vừa xong",
+        timeAgo: c.createdAt ? formatTimeAgo(c.createdAt) : translate("comment.justNow"),
         createdAt: c.createdAt,
         updatedAt: c.updatedAt,
         deletedAt: c.deletedAt,

@@ -15,6 +15,7 @@ export interface ActiveSessionsSectionProps {
     authUserId?: string;
     remoteSessions: UserSessionDto[] | UserSessionsResponseDto | { data?: UserSessionDto[] } | undefined;
     sessionsLoading: boolean;
+    sessionsError?: boolean;
     revokingSessionId: string | null;
     isRevokingAll: boolean;
     onRevokeSession: (sessionId: string) => void;
@@ -25,6 +26,7 @@ export function ActiveSessionsSection({
     authUserId,
     remoteSessions,
     sessionsLoading,
+    sessionsError = false,
     revokingSessionId,
     isRevokingAll,
     onRevokeSession,
@@ -32,6 +34,8 @@ export function ActiveSessionsSection({
 }: ActiveSessionsSectionProps) {
     const { t } = useTranslation();
     const [mountTime] = useState(() => Date.now());
+    const [confirmingRevokeAll, setConfirmingRevokeAll] = useState(false);
+    const [confirmingSessionId, setConfirmingSessionId] = useState<string | null>(null);
 
     const { currentSession, currentInfo, activeOtherSessions, totalActiveSessionsCount } = useMemo(() => {
         const currentTokenId = getCurrentSessionTokenId();
@@ -59,7 +63,6 @@ export function ActiveSessionsSection({
             id: currentTokenId || "session-current",
             user_id: authUserId || "me",
             userAgent: typeof navigator !== "undefined" ? navigator.userAgent : "Current Browser",
-            ip_address: "127.0.0.1",
             created_at: new Date().toISOString(),
             isCurrent: true,
         };
@@ -70,14 +73,9 @@ export function ActiveSessionsSection({
         if (currentSessionIdx !== -1) {
             currSession = { ...rawSessions[currentSessionIdx], isCurrent: true };
             othSessions = rawSessions.filter((_, idx) => idx !== currentSessionIdx);
-        } else if (rawSessions.length > 0) {
-            const firstActiveIdx = rawSessions.findIndex((s) => !s.revoked_at && !s.isRevoked);
-            const chosenIdx = firstActiveIdx !== -1 ? firstActiveIdx : 0;
-            currSession = { ...rawSessions[chosenIdx], isCurrent: true };
-            othSessions = rawSessions.filter((_, idx) => idx !== chosenIdx);
         } else {
             currSession = localCurrentSession;
-            othSessions = [];
+            othSessions = rawSessions;
         }
 
         const currInfo = parseSessionDeviceInfo(currSession);
@@ -118,16 +116,46 @@ export function ActiveSessionsSection({
                 </div>
 
                 {hasActiveOtherSessions && (
-                    <Button
-                        variant="destructive"
-                        size="xs"
-                        disabled={isRevokingAll}
-                        onClick={onRevokeAllOtherSessions}
-                        className="gap-1.5 font-bold"
-                    >
-                        {isRevokingAll ? <Loader2 className="size-3 animate-spin" /> : <LogOut className="size-3" />}
-                        <span>{t("settings.account.revokeAllOtherSessions", { defaultValue: "Thu hồi tất cả phiên khác" })}</span>
-                    </Button>
+                    confirmingRevokeAll ? (
+                        <div className="flex items-center gap-1.5">
+                            <Button
+                                type="button"
+                                variant="secondary"
+                                size="xs"
+                                disabled={isRevokingAll}
+                                onClick={() => setConfirmingRevokeAll(false)}
+                                className="font-semibold"
+                            >
+                                {t("common.cancel", { defaultValue: "Hủy" })}
+                            </Button>
+                            <Button
+                                type="button"
+                                variant="destructive"
+                                size="xs"
+                                disabled={isRevokingAll || Boolean(revokingSessionId)}
+                                onClick={() => {
+                                    setConfirmingRevokeAll(false);
+                                    onRevokeAllOtherSessions();
+                                }}
+                                className="gap-1.5 font-bold"
+                            >
+                                {isRevokingAll ? <Loader2 className="size-3 animate-spin" /> : <LogOut className="size-3" />}
+                                <span>{t("common.confirm", { defaultValue: "Xác nhận thu hồi tất cả" })}</span>
+                            </Button>
+                        </div>
+                    ) : (
+                        <Button
+                            type="button"
+                            variant="destructive"
+                            size="xs"
+                            disabled={isRevokingAll || Boolean(revokingSessionId)}
+                            onClick={() => setConfirmingRevokeAll(true)}
+                            className="gap-1.5 font-bold"
+                        >
+                            {isRevokingAll ? <Loader2 className="size-3 animate-spin" /> : <LogOut className="size-3" />}
+                            <span>{t("settings.account.revokeAllOtherSessions", { defaultValue: "Thu hồi tất cả phiên khác" })}</span>
+                        </Button>
+                    )
                 )}
             </div>
 
@@ -135,6 +163,12 @@ export function ActiveSessionsSection({
                 <div className="p-8 text-center text-xs text-text-muted space-y-2">
                     <Loader2 className="size-5 animate-spin text-primary mx-auto" />
                     <p>{t("common.loading", { defaultValue: "Đang tải thông tin phiên..." })}</p>
+                </div>
+            ) : sessionsError ? (
+                <div className="p-6 text-center text-xs text-rose-400 bg-rose-500/10 rounded-xl font-medium">
+                    {t("settings.account.sessionsLoadError", {
+                        defaultValue: "Không thể tải danh sách phiên đăng nhập. Vui lòng thử lại sau.",
+                    })}
                 </div>
             ) : (
                 <div className="space-y-4">
@@ -169,7 +203,7 @@ export function ActiveSessionsSection({
                         <div className="text-[11px] text-text-muted flex items-center gap-x-2 gap-y-1 flex-wrap pt-1">
                             {currentIp && (
                                 <span>
-                                    IP: <strong className="text-text">{currentIp}</strong>
+                                    {t("settings.account.ipLabel")}: <strong className="text-text">{currentIp}</strong>
                                 </span>
                             )}
                             {currentIp && currentSignedIn && <span>·</span>}
@@ -224,7 +258,7 @@ export function ActiveSessionsSection({
                                                 <div className="min-w-0">
                                                     <div className="text-xs font-bold text-text truncate">{info.name}</div>
                                                     <div className="text-[11px] text-text-muted flex items-center gap-1.5 flex-wrap">
-                                                        {ip && <span>IP: {ip}</span>}
+                                                        {ip && <span>{t("settings.account.ipLabel")}: {ip}</span>}
                                                         {ip && lastActiveDate && <span>·</span>}
                                                         {lastActiveDate && (
                                                             <span>
@@ -243,16 +277,46 @@ export function ActiveSessionsSection({
                                                     <span>{t("settings.account.active", { defaultValue: "Hoạt động" })}</span>
                                                 </span>
 
-                                                <Button
-                                                    variant="destructive"
-                                                    size="xs"
-                                                    disabled={isRevoking}
-                                                    onClick={() => onRevokeSession(session.id)}
-                                                    className="font-bold"
-                                                >
-                                                    {isRevoking && <Loader2 className="size-3 animate-spin" />}
-                                                    <span>{t("settings.account.revokeSession", { defaultValue: "Thu hồi" })}</span>
-                                                </Button>
+                                                {confirmingSessionId === session.id ? (
+                                                    <div className="flex items-center gap-1.5">
+                                                        <Button
+                                                            type="button"
+                                                            variant="secondary"
+                                                            size="xs"
+                                                            disabled={isRevoking}
+                                                            onClick={() => setConfirmingSessionId(null)}
+                                                            className="font-semibold"
+                                                        >
+                                                            {t("common.cancel", { defaultValue: "Hủy" })}
+                                                        </Button>
+                                                        <Button
+                                                            type="button"
+                                                            variant="destructive"
+                                                            size="xs"
+                                                            disabled={isRevoking || Boolean(revokingSessionId) || isRevokingAll}
+                                                            onClick={() => {
+                                                                setConfirmingSessionId(null);
+                                                                onRevokeSession(session.id);
+                                                            }}
+                                                            className="font-bold"
+                                                        >
+                                                            {isRevoking && <Loader2 className="size-3 animate-spin" />}
+                                                            <span>{t("common.confirm", { defaultValue: "Xác nhận" })}</span>
+                                                        </Button>
+                                                    </div>
+                                                ) : (
+                                                    <Button
+                                                        type="button"
+                                                        variant="destructive"
+                                                        size="xs"
+                                                        disabled={isRevoking || Boolean(revokingSessionId) || isRevokingAll}
+                                                        onClick={() => setConfirmingSessionId(session.id)}
+                                                        className="font-bold"
+                                                    >
+                                                        {isRevoking && <Loader2 className="size-3 animate-spin" />}
+                                                        <span>{t("settings.account.revokeSession", { defaultValue: "Thu hồi" })}</span>
+                                                    </Button>
+                                                )}
                                             </div>
                                         </div>
                                     );

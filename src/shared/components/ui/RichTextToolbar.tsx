@@ -1,4 +1,5 @@
 import { AppIcon as FontAwesomeIcon } from "@/shared/components/ui/Icon";
+import { useTranslation, type TranslateFn } from "@/shared/hooks/useTranslate";
 import {
     TextB as faBold,
     TextItalic as faItalic,
@@ -15,7 +16,6 @@ import {
 
 interface RichTextToolbarProps {
     isSeamless: boolean;
-    isVi: boolean;
     currentBlock: string;
     showHeadingMenu: boolean;
     isBold: boolean;
@@ -32,24 +32,23 @@ interface RichTextToolbarProps {
     onAddImage?: () => void;
 }
 
-function getBlockLabel(block: string, isVi: boolean) {
+function getBlockLabel(block: string, t: TranslateFn) {
     switch (block) {
         case "h1":
-            return isVi ? "Tiêu đề 1" : "Heading 1";
+            return t("editor.heading1");
         case "h2":
-            return isVi ? "Tiêu đề 2" : "Heading 2";
+            return t("editor.heading2");
         case "h3":
-            return isVi ? "Tiêu đề 3" : "Heading 3";
+            return t("editor.heading3");
         case "blockquote":
-            return isVi ? "Trích dẫn" : "Quote";
+            return t("editor.quote");
         default:
-            return isVi ? "Văn bản thường" : "Normal text";
+            return t("editor.normalText");
     }
 }
 
 export function RichTextToolbar({
     isSeamless,
-    isVi,
     currentBlock,
     showHeadingMenu,
     isBold,
@@ -65,6 +64,8 @@ export function RichTextToolbar({
     onInsertLink,
     onAddImage,
 }: RichTextToolbarProps) {
+    const { t } = useTranslation();
+
     return (
         <div
             className={`flex items-center justify-between gap-1.5 py-1.5 ${
@@ -78,9 +79,9 @@ export function RichTextToolbar({
                         onMouseDown={(e) => e.preventDefault()}
                         onClick={onToggleHeadingMenu}
                         className="h-7 px-2.5 rounded-md flex items-center gap-1.5 hover:bg-surface-hover/80 hover:text-text text-xs font-semibold border border-transparent hover:border-border/40 transition-colors cursor-pointer"
-                        title={isVi ? "Kiểu văn bản" : "Text style"}
+                        title={t("editor.textStyle")}
                     >
-                        <span>{getBlockLabel(currentBlock, isVi)}</span>
+                        <span>{getBlockLabel(currentBlock, t)}</span>
                         <FontAwesomeIcon icon={faChevronDown} className="text-[10px] text-text-faint" />
                     </button>
 
@@ -94,7 +95,7 @@ export function RichTextToolbar({
                                     onClick={() => onFormatBlock("p")}
                                     className={`px-3 py-1.5 text-left hover:bg-surface-hover transition-colors ${currentBlock === "p" ? "text-primary font-bold bg-primary/10" : "text-text"}`}
                                 >
-                                    {isVi ? "Văn bản thường" : "Normal text"}
+                                    {t("editor.normalText")}
                                 </button>
                                 <button
                                     type="button"
@@ -102,7 +103,7 @@ export function RichTextToolbar({
                                     onClick={() => onFormatBlock("h1")}
                                     className={`px-3 py-1.5 text-left hover:bg-surface-hover font-black text-sm transition-colors ${currentBlock === "h1" ? "text-primary font-bold bg-primary/10" : "text-text"}`}
                                 >
-                                    {isVi ? "Tiêu đề 1 (H1)" : "Heading 1"}
+                                    {t("editor.heading1Option")}
                                 </button>
                                 <button
                                     type="button"
@@ -110,7 +111,7 @@ export function RichTextToolbar({
                                     onClick={() => onFormatBlock("h2")}
                                     className={`px-3 py-1.5 text-left hover:bg-surface-hover font-bold transition-colors ${currentBlock === "h2" ? "text-primary font-bold bg-primary/10" : "text-text"}`}
                                 >
-                                    {isVi ? "Tiêu đề 2 (H2)" : "Heading 2"}
+                                    {t("editor.heading2Option")}
                                 </button>
                                 <button
                                     type="button"
@@ -118,7 +119,7 @@ export function RichTextToolbar({
                                     onClick={() => onFormatBlock("h3")}
                                     className={`px-3 py-1.5 text-left hover:bg-surface-hover font-semibold transition-colors ${currentBlock === "h3" ? "text-primary font-bold bg-primary/10" : "text-text"}`}
                                 >
-                                    {isVi ? "Tiêu đề 3 (H3)" : "Heading 3"}
+                                    {t("editor.heading3Option")}
                                 </button>
                                 <button
                                     type="button"
@@ -126,7 +127,7 @@ export function RichTextToolbar({
                                     onClick={() => onFormatBlock("blockquote")}
                                     className={`px-3 py-1.5 text-left hover:bg-surface-hover italic transition-colors ${currentBlock === "blockquote" ? "text-primary font-bold bg-primary/10" : "text-text"}`}
                                 >
-                                    {isVi ? "Trích dẫn (Quote)" : "Quote"}
+                                    {t("editor.quoteOption")}
                                 </button>
                             </div>
                         </>
@@ -140,7 +141,7 @@ export function RichTextToolbar({
                         type="button"
                         onMouseDown={(e) => e.preventDefault()}
                         onClick={() => onExecCommand("bold")}
-                        title={isVi ? "In đậm (Ctrl+B)" : "Bold (Ctrl+B)"}
+                        title={t("editor.bold")}
                         className={`w-7 h-7 rounded-md flex items-center justify-center transition-colors text-xs font-bold cursor-pointer ${
                             isBold
                                 ? "bg-primary/20 text-primary border border-primary/30"
@@ -154,7 +155,7 @@ export function RichTextToolbar({
                         type="button"
                         onMouseDown={(e) => e.preventDefault()}
                         onClick={() => onExecCommand("italic")}
-                        title={isVi ? "In nghiêng (Ctrl+I)" : "Italic (Ctrl+I)"}
+                        title={t("editor.italic")}
                         className={`w-7 h-7 rounded-md flex items-center justify-center transition-colors text-xs italic cursor-pointer ${
                             isItalic
                                 ? "bg-primary/20 text-primary border border-primary/30"
@@ -168,7 +169,7 @@ export function RichTextToolbar({
                         type="button"
                         onMouseDown={(e) => e.preventDefault()}
                         onClick={() => onExecCommand("strikeThrough")}
-                        title={isVi ? "Gạch ngang" : "Strikethrough"}
+                        title={t("editor.strikethrough")}
                         className={`w-7 h-7 rounded-md flex items-center justify-center transition-colors text-xs cursor-pointer ${
                             isStrike
                                 ? "bg-primary/20 text-primary border border-primary/30"
@@ -182,7 +183,7 @@ export function RichTextToolbar({
                         type="button"
                         onMouseDown={(e) => e.preventDefault()}
                         onClick={onInsertCode}
-                        title={isVi ? "Mã (Code)" : "Code"}
+                        title={t("editor.code")}
                         className="w-7 h-7 rounded-md flex items-center justify-center text-text-muted hover:bg-surface-hover hover:text-text transition-colors text-xs cursor-pointer border border-transparent"
                     >
                         <FontAwesomeIcon icon={faCode} />
@@ -196,7 +197,7 @@ export function RichTextToolbar({
                         type="button"
                         onMouseDown={(e) => e.preventDefault()}
                         onClick={() => onExecCommand("insertUnorderedList")}
-                        title={isVi ? "Danh sách dấu chấm" : "Bullet list"}
+                        title={t("editor.bulletList")}
                         className={`w-7 h-7 rounded-md flex items-center justify-center transition-colors text-xs cursor-pointer ${
                             isUl
                                 ? "bg-primary/20 text-primary border border-primary/30"
@@ -210,7 +211,7 @@ export function RichTextToolbar({
                         type="button"
                         onMouseDown={(e) => e.preventDefault()}
                         onClick={() => onExecCommand("insertOrderedList")}
-                        title={isVi ? "Danh sách số thứ tự" : "Numbered list"}
+                        title={t("editor.numberedList")}
                         className={`w-7 h-7 rounded-md flex items-center justify-center transition-colors text-xs cursor-pointer ${
                             isOl
                                 ? "bg-primary/20 text-primary border border-primary/30"
@@ -224,7 +225,7 @@ export function RichTextToolbar({
                         type="button"
                         onMouseDown={(e) => e.preventDefault()}
                         onClick={() => onFormatBlock(currentBlock === "blockquote" ? "p" : "blockquote")}
-                        title={isVi ? "Trích dẫn (Quote)" : "Quote"}
+                        title={t("editor.quoteOption")}
                         className={`w-7 h-7 rounded-md flex items-center justify-center transition-colors text-xs cursor-pointer ${
                             currentBlock === "blockquote"
                                 ? "bg-primary/20 text-primary border border-primary/30"
@@ -238,7 +239,7 @@ export function RichTextToolbar({
                         type="button"
                         onMouseDown={(e) => e.preventDefault()}
                         onClick={onInsertLink}
-                        title={isVi ? "Chèn liên kết" : "Insert link"}
+                        title={t("editor.insertLink")}
                         className="w-7 h-7 rounded-md flex items-center justify-center text-text-muted hover:bg-surface-hover hover:text-text transition-colors text-xs cursor-pointer border border-transparent"
                     >
                         <FontAwesomeIcon icon={faLink} />
@@ -249,7 +250,7 @@ export function RichTextToolbar({
                             type="button"
                             onMouseDown={(e) => e.preventDefault()}
                             onClick={onAddImage}
-                            title={isVi ? "Đính kèm hình ảnh" : "Add image"}
+                            title={t("editor.addImage")}
                             className="w-7 h-7 rounded-md flex items-center justify-center text-primary/80 hover:text-primary hover:bg-primary/10 transition-colors text-xs cursor-pointer border border-transparent"
                         >
                             <FontAwesomeIcon icon={faImage} />
@@ -266,7 +267,7 @@ export function RichTextToolbar({
                         onExecCommand("removeFormat");
                         onFormatBlock("p");
                     }}
-                    title={isVi ? "Xóa định dạng" : "Clear formatting"}
+                    title={t("editor.clearFormatting")}
                     className="w-7 h-7 rounded-md flex items-center justify-center text-text-faint hover:text-amber-400 hover:bg-surface-hover transition-colors text-xs cursor-pointer border border-transparent"
                 >
                     <FontAwesomeIcon icon={faEraser} />

@@ -20,23 +20,25 @@ export function useGameDetailBySlugQuery(slug: string) {
     return useQuery({
         queryKey: QUERY_KEYS.gameBySlug(slug),
         queryFn: () => gamesApi.getBySlug(slug),
-        enabled: Boolean(slug),
+        enabled: isApiEnabled() && Boolean(slug),
     });
 }
 
 export function useGameDetailByAppidQuery(appid: number | string) {
+    const appidNum = Number(appid);
     return useQuery({
         queryKey: QUERY_KEYS.gameByAppid(appid),
         queryFn: () => gamesApi.getByAppid(appid),
-        enabled: Boolean(appid),
+        enabled: isApiEnabled() && Number.isInteger(appidNum) && appidNum > 0,
     });
 }
 
 export function useUnifiedGameDetailQuery(appid: number | string | undefined | null) {
+    const appidNum = Number(appid);
     return useQuery({
         queryKey: ["games", "unified", String(appid || "")],
         queryFn: () => gamesApi.getUnifiedDetail(appid!),
-        enabled: Boolean(appid),
+        enabled: isApiEnabled() && Number.isInteger(appidNum) && appidNum > 0,
         staleTime: 1000 * 60 * 5, // 5 minutes cache
     });
 }
@@ -77,10 +79,11 @@ export function useDeleteGameMutation() {
 // 9. Hooks for Game Patch Notes (/games/{appid}/patch-notes/*)
 // -------------------------------------------------------------
 export function useGamePatchNotesQuery(appid: number | string, params?: GetGamePatchNotesParams) {
+    const appidNum = Number(appid);
     return useQuery({
         queryKey: QUERY_KEYS.gamePatchNotes(appid, params as Record<string, unknown>),
         queryFn: () => gamePatchNotesApi.getAll(appid, params),
-        enabled: Boolean(appid),
+        enabled: isApiEnabled() && Number.isInteger(appidNum) && appidNum > 0,
     });
 }
 
@@ -148,6 +151,16 @@ export function useCreateLibraryGameMutation() {
     });
 }
 
+export function useSyncLibraryGameMutation() {
+    const queryClient = useQueryClient();
+    return useMutation({
+        mutationFn: (data: CreateLibraryGameDto) => libraryGamesApi.sync(data),
+        onSuccess: () => {
+            void queryClient.invalidateQueries({ queryKey: ["library-games"] });
+        },
+    });
+}
+
 export function useUpdateLibraryGameMutation() {
     const queryClient = useQueryClient();
     return useMutation({
@@ -194,7 +207,7 @@ export function useMyLibraryGamesQuery(options?: { enabled?: boolean }) {
     return useQuery({
         queryKey: QUERY_KEYS.myLibraryGames,
         queryFn: () => libraryGamesApi.getMyLibrary(),
-        enabled: options?.enabled ?? true,
+        enabled: (options?.enabled ?? true) && isApiEnabled(),
     });
 }
 
@@ -202,7 +215,7 @@ export function useSearchGamesQuery(q: string, page = 1, limit = 20, options?: {
     return useQuery({
         queryKey: ["games", "search", q, page, limit],
         queryFn: () => gamesApi.search(q, page, limit),
-        enabled: (options?.enabled ?? true) && !!q && q.trim().length >= 1,
+        enabled: (options?.enabled ?? true) && isApiEnabled() && !!q && q.trim().length >= 1,
     });
 }
 

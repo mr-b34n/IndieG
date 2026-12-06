@@ -1,15 +1,16 @@
 import { LudonLogoIcon } from "@/shared/components/logo/LudonLogo";
 import { UserAvatar } from "@/shared/components/ui/UserAvatar";
+import type { TranslateFn } from "@/shared/hooks/useTranslate";
 import type { AuthMode, AuthUser } from "../../types";
 
 interface AuthSuccessStageProps {
     user: AuthUser;
     mode: AuthMode;
-    language: string;
     isExiting: boolean;
+    t: TranslateFn;
 }
 
-export function AuthSuccessStage({ user, mode, language, isExiting }: AuthSuccessStageProps) {
+export function AuthSuccessStage({ user, mode, isExiting, t }: AuthSuccessStageProps) {
     const displayName = user.name || user.username;
     return (
         <div
@@ -32,27 +33,23 @@ export function AuthSuccessStage({ user, mode, language, isExiting }: AuthSucces
 
             <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-text">
                 {mode === "register"
-                    ? language === "vi"
-                        ? `Chào mừng bạn đến với Ludon, ${displayName}`
-                        : `Welcome to Ludon, ${displayName}`
-                    : language === "vi"
-                      ? `Chào mừng trở lại, ${displayName}`
-                      : `Welcome back, ${displayName}`}
+                    ? t("auth.welcomeToLudon", { name: displayName })
+                    : t("auth.welcomeBackUser", { name: displayName })}
             </h2>
 
             <p className="text-sm sm:text-base text-text-muted mt-2 font-sans">
-                {language === "vi" ? "Không gian gaming của bạn đã sẵn sàng." : "Your gaming space is ready."}
+                {t("auth.gamingSpaceReady")}
             </p>
         </div>
     );
 }
 
 interface AuthLoadingStageProps {
-    language: string;
     statusText: string;
+    t: TranslateFn;
 }
 
-export function AuthLoadingStage({ language, statusText }: AuthLoadingStageProps) {
+export function AuthLoadingStage({ statusText, t }: AuthLoadingStageProps) {
     return (
         <div className="w-full max-w-md py-12 px-4 flex flex-col items-center text-center select-none animate-fade-in">
             <div className="relative mb-6 flex items-center justify-center">
@@ -62,7 +59,7 @@ export function AuthLoadingStage({ language, statusText }: AuthLoadingStageProps
             </div>
 
             <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-text">
-                {language === "vi" ? "Đang kết nối Ludon" : "Connecting to Ludon"}
+                {t("auth.connectingTitle")}
             </h2>
 
             <p className="text-sm text-text-muted mt-2 h-5 transition-opacity duration-300 font-sans">

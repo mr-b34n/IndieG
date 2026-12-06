@@ -4,19 +4,18 @@ import { AppIcon as FontAwesomeIcon } from "@/shared/components/ui/Icon";
 import { Compass as faCompass } from "@phosphor-icons/react";
 
 const DESTINATIONS = [
-    { key: "F", vi: "Feed", en: "Feed" },
-    { key: "C", vi: "Cộng đồng", en: "Community" },
-    { key: "G", vi: "Game", en: "Game" },
-    { key: "P", vi: "Hồ sơ", en: "Profile" },
-    { key: "B", vi: "Dấu trang", en: "Bookmark" },
-    { key: "N", vi: "Thông báo", en: "Notif" },
-    { key: "A", vi: "Cài đặt", en: "Account" },
+    { key: "F", labelKey: "shortcuts.goto.feed" },
+    { key: "C", labelKey: "shortcuts.goto.community" },
+    { key: "G", labelKey: "shortcuts.goto.game" },
+    { key: "P", labelKey: "shortcuts.goto.profile" },
+    { key: "B", labelKey: "shortcuts.goto.bookmark" },
+    { key: "N", labelKey: "shortcuts.goto.notifications" },
+    { key: "A", labelKey: "shortcuts.goto.account" },
 ];
 
 export const GoToIndicator = () => {
     const activeSequence = useShortcutsStore((state) => state.activeSequence);
-    const { language } = useTranslation();
-    const isVi = language === "vi";
+    const { t } = useTranslation();
 
     if (!activeSequence) return null;
 
@@ -35,7 +34,7 @@ export const GoToIndicator = () => {
                                 {dest.key}
                             </kbd>
                             <span className="text-[11px] text-text-muted font-medium">
-                                {isVi ? dest.vi : dest.en}
+                                {t(dest.labelKey)}
                             </span>
                         </div>
                     ))}

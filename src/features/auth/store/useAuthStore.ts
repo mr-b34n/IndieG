@@ -4,7 +4,37 @@ import { authApi, profilesApi, usersApi } from "@/shared/api";
 import { performTokenRefresh, isTokenExpired, getTokenExp } from "@/shared/api/client";
 import { queryClient } from "@/shared/lib/queryClient";
 import { QUERY_KEYS } from "@/shared/api/useQueries";
-import { useThemeStore } from "@/shared/store/useThemeStore";
+import { ENABLE_LANGUAGE_SWITCH, useThemeStore } from "@/shared/store/useThemeStore";
+import { translate } from "@/shared/hooks/useTranslate";
+
+const LEGACY_VERIFY_ACTION_KEY_MAP: Record<string, string> = {
+    "đăng bài viết mới": "auth.actions.createNewPost",
+    "đăng bài viết": "auth.actions.createPost",
+    "tạo bài viết": "auth.actions.createPost",
+    "tham gia cộng đồng": "auth.actions.joinCommunity",
+    "tạo cộng đồng": "auth.actions.createCommunity",
+    "gửi tin nhắn chat": "auth.actions.sendChatMessages",
+    "tạo thảo luận mới": "auth.actions.createNewThread",
+    "bình luận": "auth.actions.leaveComment",
+    "gửi bình luận": "auth.actions.leaveComment",
+    "thực hiện hành động này": "auth.actions.performAction",
+    "lưu bài viết": "auth.actions.bookmarkPost",
+    "upvote bình luận": "auth.actions.upvoteComment",
+    "downvote bình luận": "auth.actions.downvoteComment",
+    "trả lời bình luận": "auth.actions.replyComment",
+    "chỉnh sửa bình luận": "auth.actions.editComment",
+    "xóa bình luận": "auth.actions.deleteComment",
+    "ghim bình luận": "auth.actions.pinComment",
+    "xóa bài viết": "auth.actions.deletePost",
+    "chỉnh sửa bài viết": "auth.actions.editPost",
+    "cài đặt bình luận": "auth.actions.updateCommentSettings",
+    "cài đặt cảnh báo spoiler": "auth.actions.updateSpoilerSettings",
+    "cài đặt cảnh báo 18+ (NSFW)": "auth.actions.updateNsfwSettings",
+    "ghim bài viết": "auth.actions.pinPost",
+    "upvote bài viết": "auth.actions.upvotePost",
+    "downvote bài viết": "auth.actions.downvotePost",
+    "gửi báo cáo vi phạm": "auth.actions.submitReport",
+};
 
 export * from "../types";
 
@@ -353,17 +383,25 @@ export const useAuthStore = create<AuthState>((set, get) => ({
                 localStorage.removeItem("user_custom_avatar");
                 localStorage.removeItem("ludon_recent_communities");
                 localStorage.removeItem("indieg_recent_communities");
+                localStorage.removeItem("gamerhub_recent_searches");
+                localStorage.removeItem("ludon_needs_onboarding");
 
-                // Remove all profile hidden sections and draft keys
+                // Remove all user-scoped keys (prefixed session/profile/draft data)
                 const keysToRemove: string[] = [];
                 for (let i = 0; i < localStorage.length; i++) {
                     const k = localStorage.key(i);
                     if (k && (
                         k.startsWith("profile_hidden_sections_") ||
+                        k.startsWith("profile_equipped_badge_") ||
                         k.startsWith("ludon-") ||
+                        k.startsWith("ludon_") ||
                         k.startsWith("indieg-") ||
+                        k.startsWith("indieg_") ||
                         k.startsWith("draft_") ||
-                        k.startsWith("user_")
+                        k.startsWith("user_") ||
+                        k === "gamerhub_recent_searches" ||
+                        k === "refresh_token" ||
+                        k === "access_token"
                     )) {
                         keysToRemove.push(k);
                     }
@@ -432,43 +470,30 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
     requireVerifiedEmail: (actionName?: string | { vi: string; en: string }, onSuccess?: () => void) => {
         const { user } = get();
-        const isEn = useThemeStore.getState().language === "en";
         if (!user) {
-            get().openVerifyModal(
-                isEn
-                    ? "Please log in to perform this action."
-                    : "Vui lòng đăng nhập để thực hiện thao tác này."
-            );
+            get().openVerifyModal(translate("auth.loginRequiredDesc"));
             return false;
         }
         if (user.isVerified === false || !user.isVerified) {
-            let actionStrEn = "";
-            let actionStrVi = "";
+            let resolvedAction = "";
             if (typeof actionName === "object" && actionName !== null) {
-                actionStrEn = actionName.en;
-                actionStrVi = actionName.vi;
+                resolvedAction =
+                    ENABLE_LANGUAGE_SWITCH && useThemeStore.getState().language === "vi"
+                        ? actionName.vi
+                        : actionName.en;
             } else if (typeof actionName === "string") {
-                actionStrVi = actionName;
-                const mapping: Record<string, string> = {
-                    "đăng bài viết mới": "create a new post",
-                    "tạo bài viết": "create a post",
-                    "tham gia cộng đồng": "join this community",
-                    "tạo cộng đồng": "create a community",
-                    "gửi tin nhắn chat": "send chat messages",
-                    "tạo thảo luận mới": "create a new thread",
-                    "bình luận": "leave a comment",
-                    "thực hiện hành động này": "perform this action",
-                };
-                actionStrEn = mapping[actionName] || actionName;
+                const mappedKey = LEGACY_VERIFY_ACTION_KEY_MAP[actionName];
+                resolvedAction = mappedKey ? translate(mappedKey) : actionName;
             }
 
-            const msg = isEn
-                ? (actionStrEn
-                    ? `Account email not verified! Please verify your email (${user.email}) to ${actionStrEn}.`
-                    : `Account email not verified! Please verify your email (${user.email}) to perform this action.`)
-                : (actionStrVi
-                    ? `Tài khoản chưa xác thực email! Vui lòng xác minh địa chỉ email (${user.email}) để ${actionStrVi}.`
-                    : `Tài khoản chưa xác thực email! Vui lòng xác minh địa chỉ email (${user.email}) để thực hiện thao tác này.`);
+            const msg = resolvedAction
+                ? translate("auth.verifyEmailActionPrompt", {
+                      email: user.email,
+                      action: resolvedAction,
+                  })
+                : translate("auth.verifyEmailDefaultPrompt", {
+                      email: user.email,
+                  });
             get().openVerifyModal(msg);
             return false;
         }
@@ -478,26 +503,16 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         return true;
     },
 
-    toggleVerifyEmailStatus: () => {
-        const { user } = get();
-        if (user) {
-            const updatedUser = { ...user, isVerified: !user.isVerified };
-            get().login(updatedUser, get().accessToken || undefined, get().refreshToken || undefined);
-        }
-    },
-
     verifyEmail: async (token: string) => {
         try {
             await authApi.verifyEmail(token);
-            const { user } = get();
-            if (user) {
-                const updatedUser = { ...user, isVerified: true };
-                get().login(updatedUser, get().accessToken || undefined, get().refreshToken || undefined);
+            if (get().user) {
+                get().updateUser({ isVerified: true });
             }
             set({ isVerifyModalOpen: false, verifyModalMessage: null });
             return { success: true };
         } catch (err: unknown) {
-            const message = err instanceof Error ? err.message : "Xác thực email thất bại.";
+            const message = err instanceof Error ? err.message : translate("auth.errVerifyEmailFailed");
             return { success: false, error: message };
         }
     },
@@ -505,13 +520,13 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     resendVerification: async (email?: string) => {
         const targetEmail = email || get().user?.email;
         if (!targetEmail) {
-            return { success: false, error: "Không tìm thấy địa chỉ email." };
+            return { success: false, error: translate("auth.errEmailNotFound") };
         }
         try {
             const res = await authApi.resendVerification({ email: targetEmail });
             return { success: true, message: res?.message };
         } catch (err: unknown) {
-            const message = err instanceof Error ? err.message : "Không thể gửi email xác thực. Vui lòng thử lại.";
+            const message = err instanceof Error ? err.message : translate("auth.errResendVerificationFailed");
             return { success: false, error: message };
         }
     },
@@ -521,19 +536,21 @@ export const useAuthStore = create<AuthState>((set, get) => ({
             await authApi.forgotPassword({ email });
             return { success: true };
         } catch (err: unknown) {
-            const message = err instanceof Error ? err.message : "Không thể gửi yêu cầu đặt lại mật khẩu.";
+            const message = err instanceof Error ? err.message : translate("auth.errSendResetFail");
             return { success: false, error: message };
         }
     },
 
     resetPassword: async (password: string) => {
         try {
-            // Note: in OpenAPI spec resetPassword requires token & newPassword
-            const token = new URLSearchParams(window.location.search).get("token") || "reset-token";
+            const token = new URLSearchParams(window.location.search).get("token")?.trim();
+            if (!token) {
+                return { success: false, error: translate("auth.resetTokenMissing") };
+            }
             await authApi.resetPassword({ token, newPassword: password });
             return { success: true };
         } catch (err: unknown) {
-            const message = err instanceof Error ? err.message : "Không thể đặt lại mật khẩu.";
+            const message = err instanceof Error ? err.message : translate("auth.errResetFail");
             return { success: false, error: message };
         }
     },
@@ -543,12 +560,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
             await usersApi.changePassword({ oldPassword: currentPassword, newPassword });
             return { success: true };
         } catch (err: unknown) {
-            const message = err instanceof Error ? err.message : "Không thể đổi mật khẩu.";
+            const message = err instanceof Error ? err.message : translate("auth.errChangePasswordFailed");
             return { success: false, error: message };
         }
     },
 }));
-
-if (typeof window !== "undefined") {
-    (window as unknown as { __authStore?: typeof useAuthStore }).__authStore = useAuthStore;
-}

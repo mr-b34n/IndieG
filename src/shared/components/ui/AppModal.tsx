@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { AppIcon as FontAwesomeIcon, type AppIconComponent as IconDefinition } from "@/shared/components/ui/Icon";
 import { X } from "@phosphor-icons/react";
+import { useTranslation } from "@/shared/hooks/useTranslate";
 
 export type ModalVariant = "default" | "security" | "admin" | "danger";
 
@@ -37,6 +38,7 @@ export const AppModal: React.FC<AppModalProps> = ({
     children,
     footer,
 }) => {
+    const { t } = useTranslation();
     const modalRef = useRef<HTMLDivElement>(null);
     const previousFocusRef = useRef<HTMLElement | null>(null);
 
@@ -168,7 +170,7 @@ export const AppModal: React.FC<AppModalProps> = ({
                     <button
                         type="button"
                         onClick={onClose}
-                        aria-label="Đóng hộp thoại"
+                        aria-label={t("common.closeDialog")}
                         className="w-8 h-8 rounded-full bg-surface-inner text-text-muted hover:text-text hover:bg-surface-hover flex items-center justify-center transition-colors cursor-pointer shrink-0 ml-3"
                     >
                         <X className="w-4 h-4" />

@@ -1,25 +1,26 @@
 import { createFileRoute } from '@tanstack/react-router';
+import { normalizeTabCategory } from '@/features/search/types';
 
-const VALID_SEARCH_TABS = new Set(['all', 'games', 'communities', 'posts', 'users'] as const);
-type SearchTab = 'all' | 'games' | 'communities' | 'posts' | 'users';
-
-function parseTab(val: unknown): SearchTab {
-    return typeof val === 'string' && VALID_SEARCH_TABS.has(val as SearchTab)
-        ? (val as SearchTab)
-        : 'all';
+function parseTab(val: unknown): 'all' | 'games' | 'communities' | 'posts' | 'users' {
+    return typeof val === 'string' ? normalizeTabCategory(val) : 'all';
 }
 
-function parsePositiveInt(val: unknown, fallback: number): number {
+function parsePositiveInt(val: unknown, fallback: number, max?: number): number {
     const num = typeof val === 'number' ? val : Number(val);
-    return Number.isFinite(num) && num >= 1 ? Math.floor(num) : fallback;
+    if (!Number.isFinite(num) || num < 1) return fallback;
+    const floored = Math.floor(num);
+    return max ? Math.min(max, floored) : floored;
 }
 
 export const Route = createFileRoute('/_layout/search')({
-    validateSearch: (search: Record<string, unknown>) => ({
-        q: typeof search.q === 'string' ? search.q : '',
-        tab: parseTab(search.tab),
-        type: parseTab(search.type),
-        page: parsePositiveInt(search.page, 1),
-        size: parsePositiveInt(search.size, 10),
-    }),
+    validateSearch: (search: Record<string, unknown>) => {
+        const resolvedTab = parseTab(search.type ?? search.tab);
+        return {
+            q: typeof search.q === 'string' ? search.q : '',
+            tab: resolvedTab,
+            type: resolvedTab,
+            page: parsePositiveInt(search.page, 1),
+            size: parsePositiveInt(search.size, 10, 50),
+        };
+    },
 });

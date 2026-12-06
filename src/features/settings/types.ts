@@ -23,7 +23,6 @@ export interface NavTabItem {
     label: string;
     icon: LucideIcon | React.ComponentType<{ className?: string }>;
     desc: string;
-    badge?: string | number;
     isDanger?: boolean;
 }
 

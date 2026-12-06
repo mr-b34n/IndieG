@@ -25,6 +25,15 @@ export interface CommentData {
     userVote?: number | null;
 }
 
+export interface CommentPatch {
+    content?: string;
+    deleted?: boolean;
+    tombstoned?: boolean;
+    addedReplies?: CommentData[];
+}
+
+export type CommentPatchMap = Record<string, CommentPatch>;
+
 export interface CommentSectionProps {
     postId: string;
 }
@@ -36,8 +45,9 @@ export interface CommentItemProps {
     isCommentsAllowed?: boolean;
     sortBy?: "top" | "newest";
     depth?: number;
-    onAddReply: (parentId: string | number, text: string, image?: string) => void;
-    onDeleteComment?: (commentId: string | number) => void;
-    onEditComment?: (commentId: string | number, newContent: string) => void;
+    commentPatches?: CommentPatchMap;
+    onAddReply: (parentId: string | number, text: string, image?: string) => Promise<void> | void;
+    onDeleteComment?: (commentId: string | number, hasReplies?: boolean) => Promise<void> | void;
+    onEditComment?: (commentId: string | number, newContent: string) => Promise<void> | void;
     onTogglePinComment?: (commentId: string | number) => void;
 }

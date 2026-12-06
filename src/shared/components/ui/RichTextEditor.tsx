@@ -1,15 +1,12 @@
 import React, { useEffect, useRef, useState, useCallback } from "react";
 import { useTranslation } from "@/shared/hooks/useTranslate";
 import { getActiveMentionQuery } from "./mentionUtils";
-import {
-    MentionSuggestionsPopover,
-    useMentionCandidates,
-    type MentionCandidate,
-} from "./MentionSuggestionsPopover";
+import { MentionSuggestionsPopover } from "./MentionSuggestionsPopover";
+import { useMentionCandidates, type MentionCandidate } from "./useMentionCandidates";
 import { htmlToMarkdown, markdownToHtml } from "./markdownHtmlConverters";
 import { RichTextToolbar } from "./RichTextToolbar";
-
-export { htmlToMarkdown, markdownToHtml };
+import { escapeHtml, sanitizeUrl } from "@/shared/utils/sanitizeHtml";
+import { useRegisterOverlay } from "@/shared/utils/overlayManager";
 
 export interface RichTextEditorProps {
     value: string;
@@ -25,18 +22,18 @@ export interface RichTextEditorProps {
 export const RichTextEditor = ({
     value,
     onChange,
-    placeholder = "Nhập nội dung...",
+    placeholder,
     onAddImage,
     onKeyDown,
     minHeight = "200px",
     className = "",
     variant = "default",
 }: RichTextEditorProps) => {
-    const { language } = useTranslation();
-    const isVi = language === "vi";
+    const { t } = useTranslation();
+    const effectivePlaceholder = placeholder ?? t("editor.placeholder");
 
     const editorRef = useRef<HTMLDivElement>(null);
-    const lastValueRef = useRef(value);
+    const lastValueRef = useRef<string | null>(null);
 
     // Active format states for Word-style toolbar buttons
     const [isBold, setIsBold] = useState(false);
@@ -59,6 +56,23 @@ export const RichTextEditor = ({
         setPrevMentionResetKey(mentionResetKey);
         setMentionActiveIdx(0);
     }
+
+    useRegisterOverlay({
+        id: "rich-text-heading-menu",
+        isOpen: showHeadingMenu,
+        onClose: () => setShowHeadingMenu(false),
+        priority: 120,
+    });
+
+    useRegisterOverlay({
+        id: "rich-text-mention-popover",
+        isOpen: mentionQuery !== null && mentionCandidates.length > 0,
+        onClose: () => {
+            setMentionQuery(null);
+            mentionNodeRef.current = null;
+        },
+        priority: 125,
+    });
 
     const detectMentionAtCaret = useCallback(() => {
         if (!editorRef.current || typeof window === "undefined") return;
@@ -98,7 +112,7 @@ export const RichTextEditor = ({
     // Initialize & sync HTML content from Markdown value
     useEffect(() => {
         if (!editorRef.current) return;
-        // Only update DOM if outside change occurred (not typing from self)
+        // Only update DOM on initial mount or when an external value change occurs
         if (value !== lastValueRef.current) {
             lastValueRef.current = value;
             const newHtml = markdownToHtml(value);
@@ -107,13 +121,6 @@ export const RichTextEditor = ({
             }
         }
     }, [value]);
-
-    // Initial mount sync
-    useEffect(() => {
-        if (editorRef.current && value && !editorRef.current.innerHTML) {
-            editorRef.current.innerHTML = markdownToHtml(value);
-        }
-    }, []);
 
     // Check format states on cursor / selection change
     const updateActiveFormats = useCallback(() => {
@@ -237,9 +244,10 @@ export const RichTextEditor = ({
     };
 
     const handleInsertLink = () => {
-        const url = window.prompt(isVi ? "Nhập đường dẫn liên kết (URL):" : "Enter URL:", "https://");
-        if (!url || !url.trim()) return;
-        execCommand("createLink", url.trim());
+        const url = window.prompt(t("editor.enterUrlPrompt"), "https://");
+        const safeUrl = sanitizeUrl(url, false);
+        if (!safeUrl) return;
+        execCommand("createLink", safeUrl);
     };
 
     const handleInsertCode = () => {
@@ -247,7 +255,7 @@ export const RichTextEditor = ({
         if (!selection || selection.rangeCount === 0) return;
         const selectedText = selection.toString();
         if (selectedText) {
-            document.execCommand("insertHTML", false, `<code>${selectedText}</code>`);
+            document.execCommand("insertHTML", false, `<code>${escapeHtml(selectedText)}</code>`);
             handleInput();
         } else {
             document.execCommand("insertHTML", false, `<code>code</code>`);
@@ -267,7 +275,6 @@ export const RichTextEditor = ({
         >
             <RichTextToolbar
                 isSeamless={isSeamless}
-                isVi={isVi}
                 currentBlock={currentBlock}
                 showHeadingMenu={showHeadingMenu}
                 isBold={isBold}
@@ -315,7 +322,7 @@ export const RichTextEditor = ({
                         window.setTimeout(() => setMentionQuery(null), 150);
                     }}
                     onKeyDown={handleEditorKeyDown}
-                    data-placeholder={placeholder}
+                    data-placeholder={effectivePlaceholder}
                     style={{ minHeight }}
                     className={`
                         rich-text-editor-canvas

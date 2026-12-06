@@ -1,30 +1,131 @@
-import type { SquadDto, SquadStatus } from "@/shared/api/types";
+import type {
+    SquadDto,
+    SquadGameSummaryDto,
+    SquadStatus,
+    SquadThemeColor,
+    SquadVoiceChannel,
+} from "@/shared/api/types";
+import { translate, type TranslateFn } from "@/shared/hooks/useTranslate";
 
 export const SQUAD_REGIONS = ["ALL", "SEA", "VN", "ASIA", "NA", "EU"] as const;
 export type SquadRegion = (typeof SQUAD_REGIONS)[number];
 
+export type SquadVoiceOption = "none" | "game" | "discord";
+export type ResolvedVoiceChannel = "game" | "discord" | "both" | "any" | null;
+
+export interface ParsedSquadVoiceMeta {
+    channel: ResolvedVoiceChannel;
+    label: string | null;
+    cleanDescription: string | null;
+}
+
+const VOICE_MARKER_REGEX = /^\[voice:(discord|game|both)\]\s*/i;
+
+const ALLOWED_DISCORD_HOSTS = new Set([
+    "discord.gg",
+    "www.discord.gg",
+    "discord.com",
+    "www.discord.com",
+    "discordapp.com",
+    "www.discordapp.com",
+]);
+const DISCORD_GG_PATH_REGEX = /^\/[A-Za-z0-9-_]+$/;
+const DISCORD_COM_PATH_REGEX = /^\/(invite\/[A-Za-z0-9-_]+|channels\/[0-9]+(?:\/[0-9]+)*)$/;
+
+export function normalizeDiscordInviteUrl(raw?: string | null): string | null {
+    if (!raw) return null;
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+
+    const withProtocol = /^https?:\/\//i.test(trimmed)
+        ? trimmed.replace(/^http:\/\//i, "https://")
+        : `https://${trimmed}`;
+
+    let parsed: URL;
+    try {
+        parsed = new URL(withProtocol);
+    } catch {
+        return null;
+    }
+
+    if (parsed.protocol !== "https:") return null;
+
+    const host = parsed.hostname.toLowerCase();
+    if (!ALLOWED_DISCORD_HOSTS.has(host)) return null;
+
+    const cleanPath = parsed.pathname.replace(/\/+$/, "");
+    const isGgHost = host === "discord.gg" || host === "www.discord.gg";
+    const validPath = isGgHost
+        ? DISCORD_GG_PATH_REGEX.test(cleanPath)
+        : DISCORD_COM_PATH_REGEX.test(cleanPath);
+
+    if (!validPath) return null;
+
+    return `https://${host.replace(/^www\./, "")}${cleanPath}`;
+}
+
+export function isValidDiscordInviteInput(raw: string): boolean {
+    if (!raw.trim()) return true;
+    return normalizeDiscordInviteUrl(raw) !== null;
+}
+
+export function encodeSquadVoiceMeta(voice: SquadVoiceOption): string | undefined {
+    if (voice === "none") return undefined;
+    return `[voice:${voice}]`;
+}
+
+export function parseSquadVoiceMeta(
+    micRequired: boolean,
+    description?: string | null,
+    t: TranslateFn = translate,
+    voiceChannel?: SquadVoiceChannel | null
+): ParsedSquadVoiceMeta {
+    const raw = (description ?? "").trim();
+    const match = raw.match(VOICE_MARKER_REGEX);
+    const cleaned = raw.replace(VOICE_MARKER_REGEX, "").trim();
+    const cleanDescription = cleaned.length > 0 ? cleaned : null;
+
+    if (voiceChannel === "none" || (!micRequired && !voiceChannel)) {
+        return { channel: null, label: null, cleanDescription };
+    }
+
+    const resolvedChannel =
+        voiceChannel ??
+        (match ? (match[1].toLowerCase() as "discord" | "game" | "both") : null);
+
+    if (resolvedChannel === "discord") {
+        return { channel: "discord", label: t("squad.voice.discord"), cleanDescription };
+    }
+    if (resolvedChannel === "game") {
+        return { channel: "game", label: t("squad.voice.inGame"), cleanDescription };
+    }
+    if (resolvedChannel === "both") {
+        return { channel: "both", label: t("squad.voice.both"), cleanDescription };
+    }
+    return { channel: "any", label: t("squad.voice.mic"), cleanDescription };
+}
+
 export interface GameCatalogEntry {
     slug: string;
     name: string;
-    artworkUrl?: string | null;
-    logoUrl?: string | null;
 }
 
-export interface SquadGameVisual {
-    artworkUrl: string | null;
+export interface SquadThemePalette {
+    id: SquadThemeColor;
     gradientClass: string;
     accentClass: string;
     glowClass: string;
+    swatchClass: string;
 }
+
+export type SquadGameVisual = SquadThemePalette;
 
 export interface GameRailItem {
     key: string;
     label: string;
     gameQuery: string;
     count: number;
-    artworkUrl: string | null;
     accentClass: string;
-    gradientClass: string;
 }
 
 export interface SlotTelemetry {
@@ -40,68 +141,92 @@ export interface SquadClientFilters {
     game?: string | null;
     status?: "" | SquadStatus;
     region?: string;
+    voiceChannel?: "" | SquadVoiceOption;
     query?: string;
 }
 
-interface GamePalette {
-    gradientClass: string;
-    accentClass: string;
-    glowClass: string;
-}
-
-const GAME_PALETTES: readonly GamePalette[] = [
+export const SQUAD_THEME_PALETTES: readonly SquadThemePalette[] = [
     {
+        id: "blue",
         gradientClass: "from-[#12386b] via-[#0e2242] to-[#0a101d]",
         accentClass: "bg-sky-400",
         glowClass: "from-sky-400/30 via-blue-600/10 to-transparent",
+        swatchClass: "bg-sky-500",
     },
     {
+        id: "emerald",
         gradientClass: "from-[#0e473f] via-[#0d2b29] to-[#0a1216]",
         accentClass: "bg-emerald-400",
         glowClass: "from-emerald-400/30 via-teal-600/10 to-transparent",
+        swatchClass: "bg-emerald-500",
     },
     {
+        id: "rose",
         gradientClass: "from-[#571932] via-[#311323] to-[#110d16]",
         accentClass: "bg-rose-400",
         glowClass: "from-rose-400/30 via-pink-600/10 to-transparent",
+        swatchClass: "bg-rose-500",
     },
     {
+        id: "violet",
         gradientClass: "from-[#3d1f6e] via-[#241542] to-[#0f0d1c]",
         accentClass: "bg-violet-400",
         glowClass: "from-violet-400/35 via-purple-600/10 to-transparent",
+        swatchClass: "bg-violet-500",
     },
     {
+        id: "amber",
         gradientClass: "from-[#59370e] via-[#31200f] to-[#121014]",
         accentClass: "bg-amber-400",
         glowClass: "from-amber-400/30 via-orange-600/10 to-transparent",
+        swatchClass: "bg-amber-500",
     },
     {
+        id: "cyan",
         gradientClass: "from-[#0c4259] via-[#0d2638] to-[#0a1018]",
         accentClass: "bg-cyan-400",
         glowClass: "from-cyan-400/30 via-sky-600/10 to-transparent",
+        swatchClass: "bg-cyan-500",
     },
     {
+        id: "indigo",
         gradientClass: "from-[#272f6e] via-[#191f47] to-[#0d0f1d]",
         accentClass: "bg-indigo-400",
         glowClass: "from-indigo-400/30 via-blue-600/10 to-transparent",
+        swatchClass: "bg-indigo-500",
     },
     {
+        id: "teal",
         gradientClass: "from-[#124538] via-[#0e2924] to-[#0a1114]",
         accentClass: "bg-teal-400",
         glowClass: "from-teal-400/30 via-emerald-600/10 to-transparent",
+        swatchClass: "bg-teal-500",
     },
 ];
+
+const THEME_PALETTE_MAP = new Map<SquadThemeColor, SquadThemePalette>(
+    SQUAD_THEME_PALETTES.map((p) => [p.id, p])
+);
+
+export function hasAlphanumericText(value: string): boolean {
+    return /[\p{L}\p{N}]/u.test(value.trim());
+}
 
 export function normalizeGameKey(value: string): string {
     return value.trim().toLowerCase();
 }
 
 export function toGameSlug(name: string): string {
-    return name
+    const ascii = name
         .trim()
         .toLowerCase()
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/đ/g, "d")
         .replace(/[^a-z0-9]+/g, "-")
         .replace(/^-|-$/g, "");
+    if (ascii) return ascii;
+    return name.trim().toLowerCase().replace(/\s+/g, "-").slice(0, 120);
 }
 
 function hashString(input: string): number {
@@ -112,46 +237,23 @@ function hashString(input: string): number {
     return hash;
 }
 
-export function buildGameCatalogMap(games: readonly GameCatalogEntry[]): Map<string, GameCatalogEntry> {
-    const map = new Map<string, GameCatalogEntry>();
-    for (const game of games) {
-        const slugKey = normalizeGameKey(game.slug);
-        const nameKey = normalizeGameKey(game.name);
-        if (slugKey) map.set(slugKey, game);
-        if (nameKey) map.set(nameKey, game);
-    }
-    return map;
-}
-
 export function resolveSquadGameVisual(
     gameName: string,
-    gameSlug: string | null | undefined,
-    catalogMap: Map<string, GameCatalogEntry>
+    gameSlug?: string | null,
+    themeColor?: SquadThemeColor | null
 ): SquadGameVisual {
+    if (themeColor) {
+        const explicit = THEME_PALETTE_MAP.get(themeColor);
+        if (explicit) return explicit;
+    }
+
     const slugKey = gameSlug ? normalizeGameKey(gameSlug) : "";
     const nameKey = normalizeGameKey(gameName);
-    const derivedSlug = toGameSlug(gameName);
-
-    const match =
-        (slugKey ? catalogMap.get(slugKey) : undefined) ??
-        catalogMap.get(nameKey) ??
-        (derivedSlug ? catalogMap.get(derivedSlug) : undefined);
-
-    const paletteIndex = hashString(slugKey || nameKey || "ludon") % GAME_PALETTES.length;
-    const palette = GAME_PALETTES[paletteIndex];
-
-    return {
-        artworkUrl: match?.artworkUrl || match?.logoUrl || null,
-        gradientClass: palette.gradientClass,
-        accentClass: palette.accentClass,
-        glowClass: palette.glowClass,
-    };
+    const paletteIndex = hashString(slugKey || nameKey || "ludon") % SQUAD_THEME_PALETTES.length;
+    return SQUAD_THEME_PALETTES[paletteIndex];
 }
 
-export function extractGameRailItems(
-    squads: readonly SquadDto[],
-    catalogMap: Map<string, GameCatalogEntry>
-): GameRailItem[] {
+export function extractGameRailItems(squads: readonly SquadDto[]): GameRailItem[] {
     const grouped = new Map<string, GameRailItem>();
 
     for (const squad of squads) {
@@ -164,21 +266,34 @@ export function extractGameRailItems(
             continue;
         }
 
-        const visual = resolveSquadGameVisual(squad.gameName, squad.gameSlug, catalogMap);
+        const visual = resolveSquadGameVisual(squad.gameName, squad.gameSlug, squad.themeColor);
         grouped.set(key, {
             key,
             label: squad.gameName.trim(),
             gameQuery: squad.gameSlug?.trim() || squad.gameName.trim(),
             count: 1,
-            artworkUrl: visual.artworkUrl,
             accentClass: visual.accentClass,
-            gradientClass: visual.gradientClass,
         });
     }
 
     return Array.from(grouped.values()).sort((a, b) => {
         if (b.count !== a.count) return b.count - a.count;
         return a.label.localeCompare(b.label);
+    });
+}
+
+export function mapGameSummaryToRailItems(
+    summary: readonly SquadGameSummaryDto[]
+): GameRailItem[] {
+    return summary.map((item) => {
+        const visual = resolveSquadGameVisual(item.label, item.gameQuery, item.themeColor);
+        return {
+            key: item.key,
+            label: item.label,
+            gameQuery: item.gameQuery,
+            count: item.count,
+            accentClass: visual.accentClass,
+        };
     });
 }
 
@@ -209,6 +324,7 @@ export function filterSquadsClientSide(
     const queryNeedle = filters.query ? filters.query.trim().toLowerCase() : "";
     const regionFilter = filters.region && filters.region !== "ALL" ? filters.region : "";
     const statusFilter = filters.status || "";
+    const voiceFilter = filters.voiceChannel || "";
 
     return squads.filter((squad) => {
         if (gameNeedle) {
@@ -218,8 +334,25 @@ export function filterSquadsClientSide(
         }
         if (statusFilter && squad.status !== statusFilter) return false;
         if (regionFilter && squad.region !== regionFilter) return false;
+        if (voiceFilter) {
+            const { channel } = parseSquadVoiceMeta(
+                squad.micRequired,
+                squad.description,
+                translate,
+                squad.voiceChannel
+            );
+            if (voiceFilter === "none" && channel !== null) return false;
+            if (voiceFilter === "game" && channel !== "game" && channel !== "both") return false;
+            if (voiceFilter === "discord" && channel !== "discord" && channel !== "both") return false;
+        }
         if (queryNeedle) {
-            const haystack = `${squad.gameName} ${squad.title} ${squad.description ?? ""} ${squad.rankRequirement ?? ""}`.toLowerCase();
+            const { cleanDescription } = parseSquadVoiceMeta(
+                squad.micRequired,
+                squad.description,
+                translate,
+                squad.voiceChannel
+            );
+            const haystack = `${squad.gameName} ${squad.title} ${cleanDescription ?? ""} ${squad.rankRequirement ?? ""}`.toLowerCase();
             if (!haystack.includes(queryNeedle)) return false;
         }
         return true;
@@ -229,9 +362,11 @@ export function filterSquadsClientSide(
 export function countActiveSecondaryFilters(filters: {
     status: "" | SquadStatus;
     region: string;
+    voiceChannel?: "" | SquadVoiceOption;
 }): number {
     let count = 0;
     if (filters.status) count += 1;
     if (filters.region && filters.region !== "ALL") count += 1;
+    if (filters.voiceChannel) count += 1;
     return count;
 }

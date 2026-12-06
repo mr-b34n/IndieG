@@ -17,6 +17,7 @@ import {
     Check,
 } from "@phosphor-icons/react";
 import { PasswordRequirements } from "../PasswordRequirements";
+import { TabBar } from "@/shared/components/ui/TabBar";
 import type { AuthMode } from "../../types";
 import type { LegalDocType } from "@/shared/constants/legal";
 import type { TranslateFn } from "@/shared/hooks/useTranslate";
@@ -31,7 +32,6 @@ export interface AuthFormData {
 
 interface AuthFormCardProps {
     mode: AuthMode;
-    language: string;
     enableOAuth: boolean;
     isLoading: boolean;
     isShowPassword: boolean;
@@ -53,7 +53,6 @@ interface AuthFormCardProps {
 
 export function AuthFormCard({
     mode,
-    language,
     enableOAuth,
     isLoading,
     isShowPassword,
@@ -115,26 +114,18 @@ export function AuthFormCard({
                         </>
                     )}
 
-                    <div className="grid grid-cols-2 p-1 bg-surface-inner rounded-xl border border-border/60">
-                        <button
-                            type="button"
-                            onClick={() => onSwitchMode("login")}
-                            className={`py-2 text-xs font-bold rounded-lg transition-all cursor-pointer ${
-                                mode === "login" ? "bg-surface text-text shadow-xs" : "text-text-muted hover:text-text"
-                            }`}
-                        >
-                            {t("auth.tabLogin", { defaultValue: "Đăng nhập" })}
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => onSwitchMode("register")}
-                            className={`py-2 text-xs font-bold rounded-lg transition-all cursor-pointer ${
-                                mode === "register" ? "bg-surface text-text shadow-xs" : "text-text-muted hover:text-text"
-                            }`}
-                        >
-                            {t("auth.tabRegister", { defaultValue: "Tạo tài khoản" })}
-                        </button>
-                    </div>
+                    <TabBar<"login" | "register">
+                        items={[
+                            { id: "login", label: t("auth.tabLogin", { defaultValue: "Đăng nhập" }) },
+                            { id: "register", label: t("auth.tabRegister", { defaultValue: "Tạo tài khoản" }) },
+                        ]}
+                        value={mode}
+                        onChange={onSwitchMode}
+                        ariaLabel={t("auth.modeTabsAria", { defaultValue: "Authentication mode" })}
+                        variant="segmented"
+                        layout="equal"
+                        size="md"
+                    />
                 </div>
             ) : (
                 <div className="flex flex-col gap-2">
@@ -216,6 +207,45 @@ export function AuthFormCard({
                                 className="w-full h-10 pl-9 pr-3 rounded-xl bg-surface-inner border border-border/60 focus:border-primary focus:ring-1 focus:ring-primary/30 outline-none text-sm text-text placeholder:text-text-faint transition-all"
                             />
                         </div>
+                    </div>
+                )}
+
+                {(mode === "verify-email" || mode === "reset-password") && (
+                    <div className="flex flex-col gap-1.5">
+                        <label htmlFor="otpCode" className="text-xs font-semibold text-text-muted">
+                            {mode === "verify-email"
+                                ? t("auth.otpCodeLabel", { defaultValue: "Mã xác thực OTP (6 chữ số)" })
+                                : t("auth.resetTokenLabel", { defaultValue: "Mã khôi phục mật khẩu" })}
+                        </label>
+                        {mode === "verify-email" ? (
+                            <input
+                                id="otpCode"
+                                type="text"
+                                maxLength={6}
+                                value={formData.otpCode}
+                                onChange={onInputChange}
+                                placeholder="123456"
+                                disabled={isLoading}
+                                autoComplete="one-time-code"
+                                required
+                                className="w-full h-12 rounded-xl bg-surface-inner border border-border/60 focus:border-primary focus:ring-1 focus:ring-primary/30 outline-none text-center font-mono tracking-[0.4em] text-lg font-bold text-text transition-all"
+                            />
+                        ) : (
+                            <div className="relative flex items-center">
+                                <KeyRound className="w-4 h-4 text-text-faint absolute left-3 pointer-events-none" />
+                                <input
+                                    id="otpCode"
+                                    type="text"
+                                    value={formData.otpCode}
+                                    onChange={onInputChange}
+                                    placeholder={t("auth.resetTokenPlaceholder", { defaultValue: "Nhập mã / token từ email khôi phục" })}
+                                    disabled={isLoading}
+                                    autoComplete="one-time-code"
+                                    required
+                                    className="w-full h-10 pl-9 pr-3 rounded-xl bg-surface-inner border border-border/60 focus:border-primary focus:ring-1 focus:ring-primary/30 outline-none text-sm font-mono text-text placeholder:text-text-faint transition-all"
+                                />
+                            </div>
+                        )}
                     </div>
                 )}
 
@@ -315,26 +345,6 @@ export function AuthFormCard({
                     </div>
                 )}
 
-                {mode === "verify-email" && (
-                    <div className="flex flex-col gap-2">
-                        <label htmlFor="otpCode" className="text-xs font-semibold text-text-muted">
-                            {t("auth.otpCodeLabel", { defaultValue: "Mã xác thực OTP (6 chữ số)" })}
-                        </label>
-                        <input
-                            id="otpCode"
-                            type="text"
-                            maxLength={6}
-                            value={formData.otpCode}
-                            onChange={onInputChange}
-                            placeholder="123456"
-                            disabled={isLoading}
-                            autoComplete="one-time-code"
-                            required
-                            className="w-full h-12 rounded-xl bg-surface-inner border border-border/60 focus:border-primary focus:ring-1 focus:ring-primary/30 outline-none text-center font-mono tracking-[0.4em] text-lg font-bold text-text transition-all"
-                        />
-                    </div>
-                )}
-
                 {mode === "register" && (
                     <div className="flex items-start gap-2 pt-0.5">
                         <input
@@ -386,7 +396,7 @@ export function AuthFormCard({
                             <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-transparent via-white/25 to-transparent animate-button-shimmer" />
                             <Gamepad2 className="w-4 h-4 animate-bounce text-white shrink-0" />
                             <span className="text-xs font-semibold tracking-wide animate-fade-in truncate">
-                                {language === "vi" ? "Đang xử lý..." : "Processing..."}
+                                {t("auth.btnProcessing")}
                             </span>
                         </div>
                     ) : mode === "login" ? (

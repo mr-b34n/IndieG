@@ -1,3 +1,5 @@
+import { escapeHtml, sanitizeUrl } from "@/shared/utils/sanitizeHtml";
+
 /**
  * Converts HTML from contentEditable into clean Markdown for storage & display.
  */
@@ -66,8 +68,9 @@ export function htmlToMarkdown(html: string): string {
             case "li":
                 return children;
             case "a": {
-                const href = el.getAttribute("href") || "#";
-                return `[${children.trim() || href}](${href})`;
+                const safeHref = sanitizeUrl(el.getAttribute("href"), true);
+                if (!safeHref) return children.trim();
+                return `[${children.trim() || safeHref}](${safeHref})`;
             }
             case "p":
             case "div":
@@ -112,14 +115,20 @@ export function markdownToHtml(md: string): string {
     };
 
     const formatInline = (text: string) => {
-        return text
+        // Escape raw HTML first so user input cannot inject tags or event handlers
+        const escaped = escapeHtml(text);
+        return escaped
             .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
             .replace(/__(.+?)__/g, "<strong>$1</strong>")
             .replace(/\*(.+?)\*/g, "<em>$1</em>")
             .replace(/_(.+?)_/g, "<em>$1</em>")
             .replace(/~~(.+?)~~/g, "<del>$1</del>")
             .replace(/`([^`]+)`/g, "<code>$1</code>")
-            .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+            .replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_match, label: string, rawUrl: string) => {
+                const safeHref = sanitizeUrl(rawUrl, true);
+                if (!safeHref) return label;
+                return `<a href="${escapeHtml(safeHref)}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+            });
     };
 
     for (let i = 0; i < lines.length; i++) {

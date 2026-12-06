@@ -204,6 +204,7 @@ export interface CreateReportDto {
     userId?: string;
     type?: "post" | "comment" | "user" | string;
     reason: string;
+    description?: string;
 }
 
 export interface UpdateReportDto {

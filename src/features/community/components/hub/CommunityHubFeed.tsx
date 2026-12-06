@@ -19,6 +19,7 @@ export interface CommunityFeedPost {
     authorRank?: string;
     isPinned?: boolean;
     createdAt: string;
+    createdAtMs?: number;
     repliesCount: number;
     viewsCount?: number;
     likesCount: number;
@@ -50,7 +51,6 @@ export interface CommunityHubFeedProps {
     onPostClick?: (postId: string) => void;
     communityId?: string;
     communityName?: string;
-    isVi: boolean;
     hasNextPage?: boolean;
     isFetchingNextPage?: boolean;
     onLoadMore?: () => void;
@@ -101,7 +101,6 @@ export const CommunityHubFeed = ({
     onSortChange,
     communityId,
     communityName,
-    isVi,
     hasNextPage,
     isFetchingNextPage,
     onLoadMore,
@@ -145,8 +144,8 @@ export const CommunityHubFeed = ({
     }, []);
 
     const sortOptions = [
-        { id: "hot" as const, label: isVi ? "Nổi bật nhất (Hot)" : "Hot" },
-        { id: "new" as const, label: isVi ? "Mới nhất (Newest)" : "Newest" },
+        { id: "hot" as const, label: t("hub.sortHot") },
+        { id: "new" as const, label: t("hub.sortNewest") },
     ];
     const currentSort = sortOptions.find((o) => o.id === sortMode) || sortOptions[0];
 
@@ -234,7 +233,7 @@ export const CommunityHubFeed = ({
                         {isFetchingNextPage && (
                             <div className="flex items-center gap-2 px-4 py-2 text-xs font-semibold text-primary animate-pulse">
                                 <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-                                <span>{t('feed.loadingMore', { defaultValue: "Loading more posts..." })}</span>
+                                <span>{t("feed.loadingMore")}</span>
                             </div>
                         )}
                         {!isFetchingNextPage && hasNextPage && onLoadMore && (
@@ -243,13 +242,13 @@ export const CommunityHubFeed = ({
                                 onClick={() => onLoadMore()}
                                 className="px-4 py-1.5 text-xs font-bold text-text-muted hover:text-text bg-surface-hover hover:bg-surface-hover/80 rounded transition-colors cursor-pointer"
                             >
-                                {t('feed.loadMore', { defaultValue: "Tải thêm bài viết" })}
+                                {t("hub.loadMorePosts")}
                             </button>
                         )}
                         {!hasNextPage && posts.length > 0 && (
                             <div className="flex items-center gap-2 text-xs text-text-faint py-3 font-medium">
                                 <CheckCircle2 className="w-4 h-4 text-primary shrink-0" />
-                                <span>{t('feed.allLoaded', { defaultValue: "You're all caught up ✨" })}</span>
+                                <span>{t("feed.allLoaded")}</span>
                             </div>
                         )}
                     </div>

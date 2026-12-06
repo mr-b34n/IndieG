@@ -4,9 +4,11 @@ import {
     useCreateGuestbookCommentMutation,
     useDeleteGuestbookCommentMutation,
     useLibraryGamesQuery,
-    useCreateLibraryGameMutation,
     useDeleteLibraryGameMutation,
 } from "@/shared/api/useQueries";
+import type { CreateLibraryGameDto } from "@/shared/api/types";
+import { useUpsertLibraryGame } from "@/features/game/hooks/useUpsertLibraryGame";
+import { resolveLibraryGameArtwork } from "@/features/game/utils/gameHubHelpers";
 import { DEFAULT_GAME_LOGO } from "@/shared/constants/images";
 import type { TranslateFn } from "@/shared/hooks/useTranslate";
 import type { GuestbookComment, LibraryGame } from "../types";
@@ -47,15 +49,15 @@ export function useProfileGuestbookAndLibrary({
     const createGuestbookMutation = useCreateGuestbookCommentMutation();
     const deleteGuestbookMutation = useDeleteGuestbookCommentMutation();
 
-    const [likedCommentsMap, setLikedCommentsMap] = useState<Record<string, boolean>>({});
     const [newCommentText, setNewCommentText] = useState("");
+    const [deletingCommentId, setDeletingCommentId] = useState<string | null>(null);
+    const [deletingGameId, setDeletingGameId] = useState<string | null>(null);
 
     const displayedGuestbookComments = useMemo<GuestbookComment[]>(() => {
         if (!Array.isArray(rawGuestbookComments)) return [];
         return rawGuestbookComments.map((c) => {
-            const authorName = c.author?.name || c.author?.username || c.authorName || c.authorUsername || "Gamer";
+            const authorName = c.author?.name || c.author?.username || c.authorName || c.authorUsername || t("profile.defaultGamerName");
             const authorAvatar = c.author?.avatarUrl || c.author?.avatar_url || c.author?.avatar || c.authorAvatar || "";
-            const isLiked = !!likedCommentsMap[c.id];
             const canDelete =
                 isOwnProfile || (!!currentUserId && (c.authorId === currentUserId || c.author?.id === currentUserId));
 
@@ -68,26 +70,26 @@ export function useProfileGuestbookAndLibrary({
                           hour: "2-digit",
                           minute: "2-digit",
                       })
-                    : t("feed.justNow", { defaultValue: "Vừa xong" }),
+                    : t("time.justNow"),
                 content: c.content,
-                likes: (c.likes || 0) + (isLiked ? 1 : 0),
-                isLiked,
+                likes: c.likes || 0,
+                isLiked: false,
                 authorId: c.authorId || c.author?.id,
                 canDelete,
             };
         });
-    }, [rawGuestbookComments, likedCommentsMap, isOwnProfile, currentUserId, language, t]);
+    }, [rawGuestbookComments, isOwnProfile, currentUserId, language, t]);
 
     const handleAddGuestbook = async (e: React.FormEvent) => {
         e.preventDefault();
         const commentContent = newCommentText.trim();
         if (!commentContent) return;
         if (!targetProfileId) {
-            triggerToast(false, t("profile.notFoundTitle", { defaultValue: "Không tìm thấy thông tin hồ sơ để gửi lời nhắn." }));
+            triggerToast(false, t("profile.guestbookProfileNotFound"));
             return;
         }
         if (!isLoggedIn) {
-            triggerToast(false, t("auth.loginSubtitle", { defaultValue: "Vui lòng đăng nhập để gửi lời nhắn." }));
+            triggerToast(false, t("profile.guestbookLoginRequired"));
             return;
         }
 
@@ -107,7 +109,8 @@ export function useProfileGuestbookAndLibrary({
     };
 
     const handleDeleteGuestbook = async (commentId: string) => {
-        if (!targetProfileId) return;
+        if (!targetProfileId || deletingCommentId === commentId) return;
+        setDeletingCommentId(commentId);
         try {
             await deleteGuestbookMutation.mutateAsync({ profileId: targetProfileId, id: commentId });
             triggerToast(true, t("profile.guestbookDeleteSuccess", { defaultValue: "Đã xóa lời nhắn." }));
@@ -116,61 +119,91 @@ export function useProfileGuestbookAndLibrary({
                 (err as { message?: string })?.message ||
                 t("profile.guestbookDeleteError", { defaultValue: "Không thể xóa lời nhắn." });
             triggerToast(false, errorMsg);
+        } finally {
+            setDeletingCommentId(null);
         }
     };
 
-    const toggleLikeComment = (id: string) => {
-        setLikedCommentsMap((prev) => ({ ...prev, [id]: !prev[id] }));
-    };
+    const toggleLikeComment = (_id: string) => {};
 
     // Library Games
     const { data: rawLibraryGames = [], isLoading: isLibraryGamesLoading } = useLibraryGamesQuery(
         targetProfileId,
         Boolean(targetProfileId) && isGamesOrOverviewTab
     );
-    const createLibraryGameMutation = useCreateLibraryGameMutation();
+    const { saveLibraryGame, isSaving: isSavingLibraryGame } = useUpsertLibraryGame();
     const deleteLibraryGameMutation = useDeleteLibraryGameMutation();
 
     const displayedLibraryGames = useMemo<LibraryGame[]>(() => {
         if (!Array.isArray(rawLibraryGames)) return [];
-        return rawLibraryGames.map((g) => ({
-            id: g.id,
-            name: g.name,
-            logo: g.logo || DEFAULT_GAME_LOGO,
-            hours: g.hours ?? 0,
-            lastPlayed: g.lastPlayed || t("profile.recently", { defaultValue: "Gần đây" }),
-            achievements: g.achievements ?? 0,
-            totalAchievements: g.totalAchievements ?? 0,
-            keyStat: g.keyStat || (g.hours ? `${g.hours}h` : t("profile.playing", { defaultValue: "Đang chơi" })),
-            rank: g.rank || "Player",
-            mvpCount: g.mvpCount || "0",
-            kdRatio: g.kdRatio || "1.0",
-            tagColor: g.tagColor || "bg-primary",
-            isFeatured: false,
-        }));
+        return rawLibraryGames.map((g) => {
+            const totalAch = g.totalAchievements ?? 0;
+            const unlockedAch = g.achievements ?? 0;
+            const completion = totalAch > 0 ? Math.min(100, Math.round((unlockedAch / totalAch) * 100)) : undefined;
+            return {
+                id: g.id,
+                gameAppid: g.gameAppid ?? null,
+                slug: g.game?.slug ?? null,
+                name: g.name,
+                logo: resolveLibraryGameArtwork(g, []) || DEFAULT_GAME_LOGO,
+                hours: g.hours ?? 0,
+                lastPlayed: g.lastPlayed || t("profile.recently", { defaultValue: "Gần đây" }),
+                achievements: unlockedAch,
+                totalAchievements: totalAch,
+                completion,
+                keyStat: g.keyStat || (g.hours ? t("profile.hoursShortUnit", { hours: g.hours }) : t("profile.playing")),
+                rank: g.rank || t("profile.defaultRank"),
+                mvpCount: g.mvpCount || "0",
+                kdRatio: g.kdRatio || "1.0",
+                tagColor: g.tagColor || "bg-primary",
+                isFeatured: false,
+            };
+        });
     }, [rawLibraryGames, t]);
 
-    const handleAddLibraryGame = async (gameData: { name: string; hours?: number; rank?: string; logo?: string }) => {
+    const handleSaveLibraryGame = async ({ id, dto }: { id?: string; dto: CreateLibraryGameDto }) => {
         try {
-            await createLibraryGameMutation.mutateAsync({
-                name: gameData.name,
-                hours: gameData.hours || 0,
-                rank: gameData.rank || "Player",
-                logo: gameData.logo || DEFAULT_GAME_LOGO,
-                keyStat: `${gameData.hours || 0}h`,
-            });
-            triggerToast(true, t("profile.addGameSuccess", { defaultValue: "Đã thêm game vào thư viện thành công!" }));
+            const payload =
+                id || dto.gameAppid
+                    ? dto
+                    : {
+                          ...dto,
+                          logo: dto.logo || DEFAULT_GAME_LOGO,
+                          rank: dto.rank || t("profile.defaultRank"),
+                          keyStat: dto.keyStat || `${dto.hours || 0}h`,
+                      };
+            await saveLibraryGame({ id, dto: payload });
+            triggerToast(
+                true,
+                id
+                    ? t("game.myGames.updatedSuccess")
+                    : t("profile.addGameSuccess", { defaultValue: "Đã thêm game vào thư viện thành công!" })
+            );
         } catch (err: unknown) {
             const errorMsg =
                 (err as { message?: string })?.message ||
                 t("profile.addGameError", { defaultValue: "Không thể thêm game vào thư viện." });
             triggerToast(false, errorMsg);
+            throw err;
         }
+    };
+
+    const handleAddLibraryGame = async (gameData: { name: string; hours?: number; rank?: string; logo?: string }) => {
+        await handleSaveLibraryGame({
+            dto: {
+                name: gameData.name,
+                hours: gameData.hours || 0,
+                rank: gameData.rank || t("profile.defaultRank"),
+                logo: gameData.logo || DEFAULT_GAME_LOGO,
+                keyStat: `${gameData.hours || 0}h`,
+            },
+        });
     };
 
     const handleDeleteLibraryGame = async (gameId: string | number) => {
         const idStr = String(gameId);
-        if (!isUuid(idStr)) return;
+        if (!isUuid(idStr) || deletingGameId === idStr) return;
+        setDeletingGameId(idStr);
         try {
             await deleteLibraryGameMutation.mutateAsync(idStr);
             triggerToast(true, t("profile.removeGameSuccess", { defaultValue: "Đã xóa game khỏi thư viện." }));
@@ -179,6 +212,8 @@ export function useProfileGuestbookAndLibrary({
                 (err as { message?: string })?.message ||
                 t("profile.removeGameError", { defaultValue: "Không thể xóa game khỏi thư viện." });
             triggerToast(false, errorMsg);
+        } finally {
+            setDeletingGameId(null);
         }
     };
 
@@ -188,12 +223,16 @@ export function useProfileGuestbookAndLibrary({
         newCommentText,
         setNewCommentText,
         isSendingGuestbook: createGuestbookMutation.isPending,
+        deletingCommentId,
         handleAddGuestbook,
         handleDeleteGuestbook,
         toggleLikeComment,
         isLibraryGamesLoading,
-        isAddingLibraryGame: createLibraryGameMutation.isPending,
+        isAddingLibraryGame: isSavingLibraryGame,
+        deletingGameId,
+        rawLibraryGames: Array.isArray(rawLibraryGames) ? rawLibraryGames : [],
         displayedLibraryGames,
+        handleSaveLibraryGame,
         handleAddLibraryGame,
         handleDeleteLibraryGame,
     };

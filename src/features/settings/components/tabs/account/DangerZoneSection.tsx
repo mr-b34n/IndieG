@@ -1,4 +1,4 @@
-import { Warning as AlertTriangle, UserMinus, Trash as Trash2, ShieldWarning as ShieldAlert } from "@phosphor-icons/react";
+import { Warning as AlertTriangle, UserMinus, Trash as Trash2, ShieldWarning as ShieldAlert, CircleNotch as Loader2 } from "@phosphor-icons/react";
 import { useTranslation } from "@/shared/hooks/useTranslate";
 import { Button } from "@/shared/components/ui/button";
 import { AppModal } from "@/shared/components/ui/AppModal";
@@ -13,6 +13,7 @@ export interface DangerModalState {
 interface DangerZoneSectionProps {
     dangerModal: DangerModalState;
     dangerAlertMsg: string | null;
+    dangerLoading?: boolean;
     onOpenDangerModal: (type: "deactivate" | "delete") => void;
     onCloseDangerModal: () => void;
     onConfirmTextChange: (text: string) => void;
@@ -22,6 +23,7 @@ interface DangerZoneSectionProps {
 export function DangerZoneSection({
     dangerModal,
     dangerAlertMsg,
+    dangerLoading = false,
     onOpenDangerModal,
     onCloseDangerModal,
     onConfirmTextChange,
@@ -108,28 +110,42 @@ export function DangerZoneSection({
                 footer={
                     <div className="flex items-center justify-end gap-2.5 w-full">
                         <Button
+                            type="button"
                             variant="secondary"
                             size="sm"
+                            disabled={dangerLoading}
                             onClick={onCloseDangerModal}
                             className="bg-surface-inner hover:bg-surface-hover text-text font-bold"
                         >
                             {t("common.cancel", { defaultValue: "Hủy bỏ" })}
                         </Button>
                         <Button
+                            type="button"
                             variant="destructive"
                             size="sm"
-                            disabled={!isPhraseValid}
+                            disabled={!isPhraseValid || dangerLoading}
                             onClick={onConfirmDangerAction}
                             className="bg-rose-600 hover:bg-rose-700 text-white font-bold shadow-md shadow-rose-600/30"
                         >
-                            {isDeactivate
-                                ? t("settings.danger.deactivateBtn", { defaultValue: "Tạm ngưng tài khoản" })
-                                : t("settings.danger.deleteBtn", { defaultValue: "Xóa vĩnh viễn" })}
+                            {dangerLoading && <Loader2 className="size-3.5 animate-spin" />}
+                            <span>
+                                {isDeactivate
+                                    ? t("settings.danger.deactivateBtn", { defaultValue: "Tạm ngưng tài khoản" })
+                                    : t("settings.danger.deleteBtn", { defaultValue: "Xóa vĩnh viễn" })}
+                            </span>
                         </Button>
                     </div>
                 }
             >
-                <div className="space-y-4 py-1">
+                <form
+                    onSubmit={(e) => {
+                        e.preventDefault();
+                        if (isPhraseValid && !dangerLoading) {
+                            onConfirmDangerAction();
+                        }
+                    }}
+                    className="space-y-4 py-1"
+                >
                     <div className="p-4 rounded-xl bg-rose-500/10 flex items-start gap-3">
                         <ShieldAlert className="size-5 text-rose-400 shrink-0 mt-0.5" />
                         <div className="text-xs text-rose-200 leading-relaxed font-medium">
@@ -163,13 +179,25 @@ export function DangerZoneSection({
                         </label>
                         <input
                             type="text"
+                            disabled={dangerLoading}
                             value={dangerModal.confirmText}
                             onChange={(e) => onConfirmTextChange(e.target.value)}
                             placeholder={requiredPhrase}
-                            className="w-full bg-surface-inner rounded-xl p-3 text-xs font-mono font-bold tracking-widest text-center text-text uppercase focus:outline-none focus:ring-1 focus:ring-rose-500 shadow-xs"
+                            className="w-full bg-surface-inner rounded-xl p-3 text-xs font-mono font-bold tracking-widest text-center text-text uppercase focus:outline-none focus:ring-1 focus:ring-rose-500 shadow-xs disabled:opacity-50"
                         />
+                        {dangerModal.confirmText.trim().length > 0 && !isPhraseValid && (
+                            <p className="text-[11px] text-rose-400 text-center">
+                                {isDeactivate
+                                    ? t("settings.danger.deactivateMatchError", {
+                                          defaultValue: 'Vui lòng gõ chính xác cụm từ "TAM NGUNG" hoặc "DEACTIVATE"!',
+                                      })
+                                    : t("settings.danger.deleteMatchError", {
+                                          defaultValue: 'Vui lòng gõ chính xác cụm từ "XOA TAI KHOAN" hoặc "DELETE ACCOUNT"!',
+                                      })}
+                            </p>
+                        )}
                     </div>
-                </div>
+                </form>
             </AppModal>
         </>
     );

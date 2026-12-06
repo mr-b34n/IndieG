@@ -1,6 +1,7 @@
 import { ArrowLeft, Globe, Monitor, Moon, Sun } from "@phosphor-icons/react";
 import { LudonLogo } from "@/shared/components/logo/LudonLogo";
 import type { TranslateFn } from "@/shared/hooks/useTranslate";
+import { ENABLE_LANGUAGE_SWITCH } from "@/shared/store/useThemeStore";
 
 interface AuthHeaderProps {
     isExiting: boolean;
@@ -37,22 +38,32 @@ export function AuthHeader({
             </button>
 
             <div className="flex items-center gap-1.5 p-1 rounded-full bg-surface-inner border border-border/60">
-                <button
-                    type="button"
-                    onClick={onToggleLanguage}
-                    title={t("common.switchLanguage", { defaultValue: "Đổi ngôn ngữ" })}
-                    className="h-7 px-2 rounded-full flex items-center gap-1 text-xs font-bold text-text-muted hover:text-text hover:bg-surface transition-colors cursor-pointer"
-                >
-                    <Globe className="w-3.5 h-3.5" />
-                    <span>{language.toUpperCase()}</span>
-                </button>
+                {ENABLE_LANGUAGE_SWITCH && (
+                    <>
+                        <button
+                            type="button"
+                            onClick={onToggleLanguage}
+                            title={t("common.switchLanguage", { defaultValue: "Switch language" })}
+                            className="h-7 px-2 rounded-full flex items-center gap-1 text-xs font-bold text-text-muted hover:text-text hover:bg-surface transition-colors cursor-pointer"
+                        >
+                            <Globe className="w-3.5 h-3.5" />
+                            <span>{language.toUpperCase()}</span>
+                        </button>
 
-                <div className="w-px h-3.5 bg-border/60" />
+                        <div className="w-px h-3.5 bg-border/60" />
+                    </>
+                )}
 
                 <button
                     type="button"
                     onClick={onCycleTheme}
-                    title={`${t("settings.general.appearance", { defaultValue: "Giao diện" })}: ${themeMode}`}
+                    title={`${t("settings.general.appearance")}: ${
+                        themeMode === "dark"
+                            ? t("common.themeDark")
+                            : themeMode === "light"
+                              ? t("common.themeLight")
+                              : t("common.themeAuto")
+                    }`}
                     className="w-7 h-7 rounded-full flex items-center justify-center text-text-muted hover:text-text hover:bg-surface transition-colors cursor-pointer"
                 >
                     {themeMode === "dark" ? (

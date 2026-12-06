@@ -1,8 +1,9 @@
-import React, { memo } from "react";
+import React, { memo, useEffect, useId, useRef } from "react";
 import { AppIcon as FontAwesomeIcon, type AppIconComponent as IconDefinition } from "@/shared/components/ui/Icon";
 import { Chat as faComment, DotsThree as faEllipsis, EyeSlash as faEyeSlash, Flag as faFlag, Trash as faTrash, Pen as faPen, ChatSlash as faCommentSlash, PushPin as faThumbtack, Warning as faTriangleExclamation } from "@phosphor-icons/react";
 import { formatTimeAgo } from "@/shared/utils/formatTimeAgo";
 import { UserAvatar } from "@/shared/components/ui/UserAvatar";
+import { useRegisterOverlay } from "@/shared/utils/overlayManager";
 
 export interface PostHeaderProps {
     authorName: string;
@@ -42,7 +43,7 @@ export interface PostHeaderProps {
     pinned?: boolean;
     onTogglePin?: (e: React.MouseEvent) => void;
     t: (key: string, options?: Record<string, unknown>) => string;
-    language: string;
+    language?: string;
 }
 
 export const PostHeader = memo(({
@@ -70,13 +71,36 @@ export const PostHeader = memo(({
     onTogglePin,
     t,
 }: PostHeaderProps) => {
+    const menuId = useId();
+    const actionMenuRef = useRef<HTMLDivElement>(null);
+
+    useRegisterOverlay({
+        id: `post-action-menu-${menuId}`,
+        isOpen: showActionMenu,
+        onClose: () => setShowActionMenu(false),
+        priority: 40,
+    });
+
+    useEffect(() => {
+        if (!showActionMenu) return;
+        const handleClickOutside = (e: MouseEvent) => {
+            if (actionMenuRef.current && !actionMenuRef.current.contains(e.target as Node)) {
+                setShowActionMenu(false);
+            }
+        };
+        document.addEventListener("mousedown", handleClickOutside);
+        return () => document.removeEventListener("mousedown", handleClickOutside);
+    }, [showActionMenu, setShowActionMenu]);
+
     return (
         <div className="flex flex-row items-center justify-between gap-3 mb-3">
             <div className="flex flex-row items-center gap-3 min-w-0">
                 {/* Avatar: 40x40 */}
-                <div
-                    className="relative shrink-0 cursor-pointer hover:opacity-90 transition-opacity"
+                <button
+                    type="button"
+                    className="relative shrink-0 cursor-pointer hover:opacity-90 transition-opacity rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
                     onClick={onAuthorClick}
+                    aria-label={authorName || authorUsername}
                 >
                     <UserAvatar
                         src={authorAvatar}
@@ -84,26 +108,28 @@ export const PostHeader = memo(({
                         className="w-10 h-10 ring-1 ring-border/80"
                         textClassName="text-sm"
                     />
-                </div>
+                </button>
 
                 {/* Author Information */}
                 <div className="flex flex-col min-w-0 leading-tight">
                     {/* Line 1: Name & Community */}
                     <div className="flex flex-row items-center gap-1.5 flex-wrap">
-                        <span
+                        <button
+                            type="button"
                             onClick={onAuthorClick}
-                            className="text-[14px] sm:text-[15px] font-semibold text-text hover:underline cursor-pointer truncate"
+                            className="text-[14px] sm:text-[15px] font-semibold text-text hover:underline cursor-pointer truncate text-left rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
                         >
                             {authorName}
-                        </span>
+                        </button>
 
                         {postCommunity && (
                             <>
                                 <span className="text-text-muted text-xs select-none">·</span>
-                                <span
+                                <button
+                                    type="button"
                                     onClick={onCommunityClick}
                                     title={postCommunity.name}
-                                    className="text-xs sm:text-[13px] text-text-muted hover:text-primary transition-colors cursor-pointer font-medium truncate flex items-center gap-1.5 max-w-[200px]"
+                                    className="text-xs sm:text-[13px] text-text-muted hover:text-primary transition-colors cursor-pointer font-medium truncate flex items-center gap-1.5 max-w-[200px] text-left rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
                                 >
                                     {postCommunity.logo ? (
                                         <img
@@ -122,7 +148,7 @@ export const PostHeader = memo(({
                                         </span>
                                     )}
                                     <span className="truncate">{postCommunity.name}</span>
-                                </span>
+                                </button>
                             </>
                         )}
                     </div>
@@ -130,12 +156,13 @@ export const PostHeader = memo(({
                     {/* Line 2: @username · Time */}
                     <div className="flex flex-row items-center gap-1.5 text-xs sm:text-[13px] text-text-muted mt-0.5 flex-wrap">
                         {authorUsername && (
-                            <span
+                            <button
+                                type="button"
                                 onClick={onAuthorClick}
-                                className="hover:underline cursor-pointer truncate"
+                                className="hover:underline cursor-pointer truncate text-left rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
                             >
                                 @{authorUsername.replace(/^@/, "")}
-                            </span>
+                            </button>
                         )}
 
                         {authorUsername && <span className="select-none">·</span>}
@@ -145,31 +172,27 @@ export const PostHeader = memo(({
             </div>
 
             {/* More button: 32x32 */}
-            <div className="relative shrink-0">
+            <div className="relative shrink-0" ref={actionMenuRef}>
                 <button
+                    type="button"
                     onClick={(e) => {
                         e.stopPropagation();
                         setShowActionMenu((prev) => !prev);
                         setShowShareMenu(false);
                     }}
-                    className="w-8 h-8 rounded-full flex items-center justify-center text-text-muted hover:text-text hover:bg-surface-hover/70 transition-colors cursor-pointer"
-                    aria-label="More options"
+                    className="w-8 h-8 rounded-full flex items-center justify-center text-text-muted hover:text-text hover:bg-surface-hover/70 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+                    aria-label={t('post.moreOptions')}
+                    aria-expanded={showActionMenu}
+                    aria-haspopup="menu"
                 >
                     <FontAwesomeIcon icon={faEllipsis} className="text-xs" />
                 </button>
 
                 {showActionMenu && (
-                    <>
-                        <div
-                            className="fixed inset-0 z-40"
-                            onClick={(e) => {
-                                e.stopPropagation();
-                                setShowActionMenu(false);
-                            }}
-                        />
-                        <div
-                            className="absolute right-0 top-full mt-1 w-52 sm:w-56 bg-surface border border-border/80 rounded-xl shadow-xl z-50 overflow-hidden animate-dropdown py-1 text-xs"
-                        >
+                    <div
+                        role="menu"
+                        className="absolute right-0 top-full mt-1 w-52 sm:w-56 bg-surface border border-border/80 rounded-xl shadow-xl z-50 overflow-hidden animate-dropdown py-1 text-xs"
+                    >
                             {isOwner ? (
                                 <>
                                     <button
@@ -195,13 +218,13 @@ export const PostHeader = memo(({
                                                 />
                                                 <span className="truncate">
                                                     {allowComments
-                                                        ? t('post.disableComments', { defaultValue: 'Tắt tính năng bình luận' })
-                                                        : t('post.enableComments', { defaultValue: 'Bật tính năng bình luận' })}
+                                                        ? t('post.disableComments')
+                                                        : t('post.enableComments')}
                                                 </span>
                                             </div>
                                             {!allowComments && (
                                                 <span className="text-[10px] bg-rose-500/15 text-rose-400 font-bold px-1.5 py-0.5 rounded ml-1 shrink-0">
-                                                    {t('post.disabled', { defaultValue: 'Đã tắt' })}
+                                                    {t('post.disabled')}
                                                 </span>
                                             )}
                                         </button>
@@ -220,13 +243,13 @@ export const PostHeader = memo(({
                                                 />
                                                 <span className="truncate">
                                                     {isSpoiler
-                                                        ? t('post.unmarkSpoiler', { defaultValue: 'Bỏ cảnh báo Spoiler' })
-                                                        : t('post.markSpoiler', { defaultValue: 'Đánh dấu Spoiler' })}
+                                                        ? t('post.unmarkSpoiler')
+                                                        : t('post.markSpoiler')}
                                                 </span>
                                             </div>
                                             {isSpoiler && (
                                                 <span className="text-[10px] bg-amber-500/15 text-amber-400 font-bold px-1.5 py-0.5 rounded ml-1 shrink-0">
-                                                    Spoiler
+                                                    {t('post.spoilerBadge')}
                                                 </span>
                                             )}
                                         </button>
@@ -245,13 +268,13 @@ export const PostHeader = memo(({
                                                 />
                                                 <span className="truncate">
                                                     {isNsfw
-                                                        ? t('post.unmarkNsfw', { defaultValue: 'Bỏ cảnh báo 18+ (NSFW)' })
-                                                        : t('post.markNsfw', { defaultValue: 'Đánh dấu 18+ (NSFW)' })}
+                                                        ? t('post.unmarkNsfw')
+                                                        : t('post.markNsfw')}
                                                 </span>
                                             </div>
                                             {isNsfw && (
                                                 <span className="text-[10px] bg-rose-500/15 text-rose-400 font-bold px-1.5 py-0.5 rounded ml-1 shrink-0">
-                                                    18+
+                                                    {t('post.nsfwMiniBadge')}
                                                 </span>
                                             )}
                                         </button>
@@ -270,13 +293,13 @@ export const PostHeader = memo(({
                                                 />
                                                 <span className="truncate">
                                                     {pinned
-                                                        ? t('post.unpin', { defaultValue: 'Bỏ ghim bài viết' })
-                                                        : t('post.pin', { defaultValue: 'Ghim bài viết' })}
+                                                        ? t('post.unpin')
+                                                        : t('post.pin')}
                                                 </span>
                                             </div>
                                             {pinned && (
                                                 <span className="text-[10px] bg-primary/15 text-primary font-bold px-1.5 py-0.5 rounded ml-1 shrink-0">
-                                                    {t('post.pinned', { defaultValue: 'Đã ghim' })}
+                                                    {t('post.pinned')}
                                                 </span>
                                             )}
                                         </button>
@@ -293,16 +316,43 @@ export const PostHeader = memo(({
                                     </button>
                                 </>
                             ) : (
-                                <button
-                                    onClick={handleReport}
-                                    className="w-full flex items-center gap-2.5 px-3.5 py-2 text-text-muted hover:text-rose-500 hover:bg-surface-hover transition-colors text-left cursor-pointer font-medium"
-                                >
-                                    <FontAwesomeIcon icon={faFlag} className="w-3.5" />
-                                    <span>{t('post.report')}</span>
-                                </button>
+                                <>
+                                    {onTogglePin && (
+                                        <>
+                                            <button
+                                                type="button"
+                                                onClick={onTogglePin}
+                                                className="w-full flex items-center justify-between px-3.5 py-2 text-text-muted hover:bg-surface-hover hover:text-text transition-colors text-left cursor-pointer"
+                                            >
+                                                <div className="flex items-center gap-2.5 min-w-0">
+                                                    <FontAwesomeIcon
+                                                        icon={faThumbtack}
+                                                        className={`w-3.5 ${pinned ? "text-primary" : "text-text-faint"}`}
+                                                    />
+                                                    <span className="truncate">
+                                                        {pinned ? t('post.unpin') : t('post.pin')}
+                                                    </span>
+                                                </div>
+                                                {pinned && (
+                                                    <span className="text-[10px] bg-primary/15 text-primary font-bold px-1.5 py-0.5 rounded ml-1 shrink-0">
+                                                        {t('post.pinned')}
+                                                    </span>
+                                                )}
+                                            </button>
+                                            <div className="h-px bg-border/50 my-1" />
+                                        </>
+                                    )}
+                                    <button
+                                        type="button"
+                                        onClick={handleReport}
+                                        className="w-full flex items-center gap-2.5 px-3.5 py-2 text-text-muted hover:text-rose-500 hover:bg-surface-hover transition-colors text-left cursor-pointer font-medium"
+                                    >
+                                        <FontAwesomeIcon icon={faFlag} className="w-3.5" />
+                                        <span>{t('post.report')}</span>
+                                    </button>
+                                </>
                             )}
-                        </div>
-                    </>
+                    </div>
                 )}
             </div>
         </div>

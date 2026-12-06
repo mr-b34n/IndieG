@@ -26,18 +26,16 @@ test.describe('Module 1: System, Navigation, Keyboard Shortcuts & Theme/i18n', (
     expect(finalTheme).toBe(initialTheme);
   });
 
-  test('TC-SYS-02: Language Switcher via Keyboard Shortcut (L)', async ({ page }) => {
+  test('TC-SYS-02: Language Switcher via Keyboard Shortcut (L) is disabled and defaults to English', async ({ page }) => {
     await page.goto('/');
-    
-    // Find a text element that changes between VI and EN, e.g. in Header or Sidebar
-    // Press 'L' to toggle language
+    await page.waitForSelector('header', { timeout: 15000 });
+
+    // Press 'L' - language switching is temporarily disabled, should stay English
     await page.keyboard.press('l');
     await page.waitForTimeout(500);
 
-    // Toggle back
-    await page.keyboard.press('l');
-    await page.waitForTimeout(500);
-    expect(true).toBe(true);
+    const savedLang = await page.evaluate(() => localStorage.getItem('language'));
+    expect(savedLang === null || savedLang === 'en').toBe(true);
   });
 
   test('TC-SYS-03: Shortcuts Cheatsheet Modal (\\)', async ({ page }) => {

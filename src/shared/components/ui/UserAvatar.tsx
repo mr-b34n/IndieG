@@ -1,8 +1,7 @@
 import React, { useState } from "react";
 import { cn } from "@/shared/utils/cn";
+import { useTranslation } from "@/shared/hooks/useTranslate";
 import { getInitialLetter, isRealAvatarUrl, getAvatarTintClass } from "./avatarUtils";
-
-export { getInitialLetter, isRealAvatarUrl, getAvatarTintClass };
 
 export interface UserAvatarProps {
     src?: string | null;
@@ -28,15 +27,17 @@ export const UserAvatar: React.FC<UserAvatarProps> = ({
     loading = "lazy",
     onClick,
 }) => {
+    const { t } = useTranslation();
     const [failedSrc, setFailedSrc] = useState<string | null>(null);
     const displayName = name || alt || "";
+    const resolvedAlt = alt || displayName || t("common.userFallback");
     const showImage = isRealAvatarUrl(src) && failedSrc !== src;
 
     if (showImage) {
         return (
             <img
                 src={src}
-                alt={alt || displayName || "User"}
+                alt={resolvedAlt}
                 loading={loading}
                 decoding="async"
                 onClick={onClick}
@@ -49,7 +50,7 @@ export const UserAvatar: React.FC<UserAvatarProps> = ({
     return (
         <div
             role="img"
-            aria-label={alt || displayName || "User"}
+            aria-label={resolvedAlt}
             onClick={onClick}
             className={cn(
                 "rounded-full shrink-0 inline-flex items-center justify-center font-bold uppercase select-none",

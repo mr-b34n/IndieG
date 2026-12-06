@@ -5,32 +5,27 @@ import { type GameTabType } from "../types";
 interface GameTabsProps {
     activeTab: GameTabType;
     onTabChange: (tab: GameTabType) => void;
-    counts?: {
-        updates?: number;
-        discussions?: number;
-    };
 }
 
 export const GameTabs: React.FC<GameTabsProps> = ({
     activeTab,
     onTabChange,
 }) => {
-    const { lang } = useTranslation();
-    const isVietnamese = lang === "vi";
+    const { t } = useTranslation();
     const tabsRef = useRef<(HTMLButtonElement | null)[]>([]);
 
     const tabs: { id: GameTabType; label: string }[] = [
         {
             id: "overview",
-            label: isVietnamese ? "Tổng quan" : "Overview",
+            label: t("game.overview"),
         },
         {
             id: "updates",
-            label: isVietnamese ? "Bản cập nhật" : "Updates",
+            label: t("game.updatesTab"),
         },
         {
             id: "discussions",
-            label: isVietnamese ? "Thảo luận" : "Discussions",
+            label: t("game.discussions"),
         },
     ];
 
@@ -53,11 +48,11 @@ export const GameTabs: React.FC<GameTabsProps> = ({
     };
 
     return (
-        <nav aria-label="Game navigation" className="w-full border-b border-border/20 mb-8 bg-background">
+        <nav aria-label={t("game.navigationAria")} className="w-full border-b border-border/20 mb-8 bg-background">
             <div
                 role="tablist"
                 aria-orientation="horizontal"
-                aria-label="Game sections"
+                aria-label={t("game.sectionsAria")}
                 className="max-w-[1240px] mx-auto px-4 sm:px-6 lg:px-8 flex items-center gap-6 sm:gap-8 overflow-x-auto scroll-fade-mask [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
             >
                 {tabs.map((tab, idx) => {
@@ -76,13 +71,13 @@ export const GameTabs: React.FC<GameTabsProps> = ({
                             type="button"
                             onClick={() => onTabChange(tab.id)}
                             onKeyDown={(e) => handleKeyDown(e, idx)}
-                            className={`py-3.5 text-xs sm:text-sm font-medium transition-all border-b-2 -mb-px whitespace-nowrap cursor-pointer ${
+                            className={`py-3.5 text-xs sm:text-sm font-medium transition-all border-b-2 -mb-px whitespace-nowrap cursor-pointer inline-flex items-center gap-2 ${
                                 isActive
                                     ? "border-primary text-text font-semibold"
                                     : "border-transparent text-text-muted hover:text-text hover:border-border/60"
                             }`}
                         >
-                            {tab.label}
+                            <span>{tab.label}</span>
                         </button>
                     );
                 })}

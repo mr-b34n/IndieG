@@ -1,21 +1,21 @@
 import { useCallback, useEffect, useState } from 'react';
-import { vi } from '../locales/vi';
-import { useThemeStore } from '../store/useThemeStore';
+import { en } from '../locales/en';
+import { ENABLE_LANGUAGE_SWITCH, useThemeStore } from '../store/useThemeStore';
 
 type TranslationDict = Record<string, unknown>;
 
-const loadedDictionaries: Record<string, TranslationDict> = { vi };
-let enLoadPromise: Promise<TranslationDict> | null = null;
+const loadedDictionaries: Record<string, TranslationDict> = { en };
+let viLoadPromise: Promise<TranslationDict> | null = null;
 
-function loadEnglishDictionary(): Promise<TranslationDict> {
-    if (loadedDictionaries.en) return Promise.resolve(loadedDictionaries.en);
-    if (!enLoadPromise) {
-        enLoadPromise = import('../locales/en').then((mod) => {
-            loadedDictionaries.en = mod.en;
-            return mod.en;
+function loadVietnameseDictionary(): Promise<TranslationDict> {
+    if (loadedDictionaries.vi) return Promise.resolve(loadedDictionaries.vi);
+    if (!viLoadPromise) {
+        viLoadPromise = import('../locales/vi').then((mod) => {
+            loadedDictionaries.vi = mod.vi;
+            return mod.vi;
         });
     }
-    return enLoadPromise;
+    return viLoadPromise;
 }
 
 function getValueFromDict(dict: TranslationDict | undefined, keys: string[]): string | null {
@@ -44,15 +44,55 @@ function getValueFromDict(dict: TranslationDict | undefined, keys: string[]): st
 /** Shared type for the `t()` translation function returned by useTranslation. */
 export type TranslateFn = (path: string, params?: Record<string, unknown>) => string;
 
+function resolveTranslation(
+    activeDict: TranslationDict,
+    path: string,
+    params?: Record<string, unknown>,
+): string {
+    const keys = path.split('.');
+    let val = getValueFromDict(activeDict, keys);
+
+    if (val === null && activeDict !== loadedDictionaries.en) {
+        val = getValueFromDict(loadedDictionaries.en, keys);
+    }
+
+    const fallback = typeof params?.defaultValue === 'string' ? params.defaultValue : path;
+    let result = val ?? fallback;
+
+    if (params) {
+        for (const [key, paramVal] of Object.entries(params)) {
+            if (key !== 'defaultValue') {
+                result = result
+                    .replaceAll(`{{${key}}}`, String(paramVal))
+                    .replaceAll(`{${key}}`, String(paramVal));
+            }
+        }
+    }
+
+    return result;
+}
+
+/**
+ * Standalone translation function for non-React contexts (stores, mappers, utils).
+ */
+export const translate: TranslateFn = (path, params) => {
+    const language = useThemeStore.getState().language;
+    const activeDict =
+        ENABLE_LANGUAGE_SWITCH && language === 'vi' && loadedDictionaries.vi
+            ? loadedDictionaries.vi
+            : loadedDictionaries.en;
+    return resolveTranslation(activeDict, path, params);
+};
+
 export const useTranslation = () => {
     const language = useThemeStore((state) => state.language);
-    const [, setEnReady] = useState(() => Boolean(loadedDictionaries.en));
+    const [, setViReady] = useState(() => Boolean(loadedDictionaries.vi));
 
     useEffect(() => {
-        if (language === 'en' && !loadedDictionaries.en) {
+        if (ENABLE_LANGUAGE_SWITCH && language === 'vi' && !loadedDictionaries.vi) {
             let active = true;
-            void loadEnglishDictionary().then(() => {
-                if (active) setEnReady(true);
+            void loadVietnameseDictionary().then(() => {
+                if (active) setViReady(true);
             });
             return () => {
                 active = false;
@@ -60,30 +100,12 @@ export const useTranslation = () => {
         }
     }, [language]);
 
-    const activeDict = language === 'en' && loadedDictionaries.en
-        ? loadedDictionaries.en
-        : loadedDictionaries.vi;
+    const activeDict = ENABLE_LANGUAGE_SWITCH && language === 'vi' && loadedDictionaries.vi
+        ? loadedDictionaries.vi
+        : loadedDictionaries.en;
 
     const t: TranslateFn = useCallback((path, params) => {
-        const keys = path.split('.');
-        let val = getValueFromDict(activeDict, keys);
-
-        if (val === null && activeDict !== loadedDictionaries.vi) {
-            val = getValueFromDict(loadedDictionaries.vi, keys);
-        }
-
-        const fallback = typeof params?.defaultValue === 'string' ? params.defaultValue : path;
-        let result = val ?? fallback;
-
-        if (params) {
-            for (const [key, paramVal] of Object.entries(params)) {
-                if (key !== 'defaultValue') {
-                    result = result.replaceAll(`{${key}}`, String(paramVal));
-                }
-            }
-        }
-
-        return result;
+        return resolveTranslation(activeDict, path, params);
     }, [activeDict]);
 
     return { t, language, lang: language };

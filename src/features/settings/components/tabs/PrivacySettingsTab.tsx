@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
     Globe,
     Users,
@@ -8,6 +9,7 @@ import {
     UserCheck,
     Chat as MessageSquare,
     At as AtSign,
+    CircleNotch as Loader2,
 } from '@phosphor-icons/react';
 import { useTranslation } from '@/shared/hooks/useTranslate';
 import { Switch } from '@/shared/components/ui/switch';
@@ -19,7 +21,6 @@ import type { BlockedUser } from '../../types';
 interface PrivacySettings {
     profileVisibility: "public" | "friends" | "private";
     onlineStatus: boolean;
-    gameLibraryVisibility: "public" | "friends" | "private";
     allowMessages?: boolean;
     allowMentions?: boolean;
 }
@@ -28,6 +29,7 @@ interface PrivacySettingsTabProps {
     privacy: PrivacySettings;
     onUpdatePrivacy: (privacy: PrivacySettings) => void;
     blockedUsers: BlockedUser[];
+    unblockingUserId?: string | null;
     onUnblockUser: (userId: string) => void;
 }
 
@@ -35,9 +37,11 @@ export function PrivacySettingsTab({
     privacy,
     onUpdatePrivacy,
     blockedUsers,
+    unblockingUserId,
     onUnblockUser,
 }: PrivacySettingsTabProps) {
     const { t } = useTranslation();
+    const [confirmingUnblockId, setConfirmingUnblockId] = useState<string | null>(null);
 
     const visibilityOptions = [
         {
@@ -85,12 +89,15 @@ export function PrivacySettingsTab({
                             <button
                                 key={opt.id}
                                 type="button"
-                                onClick={() =>
-                                    onUpdatePrivacy({
-                                        ...privacy,
-                                        profileVisibility: opt.id,
-                                    })
-                                }
+                                aria-pressed={isSelected}
+                                onClick={() => {
+                                    if (!isSelected) {
+                                        onUpdatePrivacy({
+                                            ...privacy,
+                                            profileVisibility: opt.id,
+                                        });
+                                    }
+                                }}
                                 className={cn(
                                     "p-4 rounded-2xl text-left transition-all duration-200 cursor-pointer flex flex-col justify-between gap-3.5 relative select-none group",
                                     isSelected
@@ -265,15 +272,54 @@ export function PrivacySettingsTab({
                                     </div>
                                 </div>
 
-                                <Button
-                                    variant="secondary"
-                                    size="xs"
-                                    onClick={() => onUnblockUser(user.id)}
-                                    className="bg-surface-inner hover:bg-emerald-500 hover:text-slate-950 text-emerald-400 font-bold transition-colors"
-                                >
-                                    <UserCheck className="size-3.5" />
-                                    <span>{t('settings.blocked.unblock', { defaultValue: 'Bỏ chặn' })}</span>
-                                </Button>
+                                {confirmingUnblockId === user.id ? (
+                                    <div className="flex items-center gap-1.5 shrink-0">
+                                        <Button
+                                            type="button"
+                                            variant="secondary"
+                                            size="xs"
+                                            disabled={unblockingUserId === user.id}
+                                            onClick={() => setConfirmingUnblockId(null)}
+                                            className="bg-surface-inner hover:bg-surface-hover text-text-muted font-semibold"
+                                        >
+                                            {t('common.cancel', { defaultValue: 'Hủy' })}
+                                        </Button>
+                                        <Button
+                                            type="button"
+                                            variant="secondary"
+                                            size="xs"
+                                            disabled={unblockingUserId === user.id}
+                                            onClick={() => {
+                                                setConfirmingUnblockId(null);
+                                                onUnblockUser(user.id);
+                                            }}
+                                            className="bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold transition-colors"
+                                        >
+                                            {unblockingUserId === user.id ? (
+                                                <Loader2 className="size-3.5 animate-spin" />
+                                            ) : (
+                                                <UserCheck className="size-3.5" />
+                                            )}
+                                            <span>{t('common.confirm', { defaultValue: 'Xác nhận' })}</span>
+                                        </Button>
+                                    </div>
+                                ) : (
+                                    <Button
+                                        type="button"
+                                        variant="secondary"
+                                        size="xs"
+                                        disabled={Boolean(unblockingUserId)}
+                                        onClick={() => setConfirmingUnblockId(user.id)}
+                                        className="bg-surface-inner hover:bg-emerald-500 hover:text-slate-950 text-emerald-400 font-bold transition-colors shrink-0"
+                                    >
+                                        {unblockingUserId === user.id ? (
+                                            <Loader2 className="size-3.5 animate-spin" />
+                                        ) : (
+                                            <UserCheck className="size-3.5" />
+                                        )}
+                                        <span>{t('settings.blocked.unblock', { defaultValue: 'Bỏ chặn' })}</span>
+                                    </Button>
+                                )}
                             </div>
                         ))}
                     </div>

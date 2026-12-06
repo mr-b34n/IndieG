@@ -1,4 +1,5 @@
 import { memo } from "react";
+import { useTranslation } from "@/shared/hooks/useTranslate";
 
 export interface PostTitleProps {
     title?: string;
@@ -8,18 +9,19 @@ export interface PostTitleProps {
 }
 
 export const PostTitle = memo(({ title, isDetailView = false, isSpoiler = false, isNsfw = false }: PostTitleProps) => {
+    const { t } = useTranslation();
     if (!title) return null;
 
     return (
         <div className="flex items-start gap-2 mb-2 flex-wrap">
             {isNsfw && (
                 <span className="px-1.5 py-0.5 rounded text-[10px] font-black tracking-wider uppercase bg-rose-500/15 text-rose-400 border border-rose-500/30 shrink-0 self-center">
-                    🔞 18+ NSFW
+                    {t("post.nsfwBadge")}
                 </span>
             )}
             {isSpoiler && (
                 <span className="px-1.5 py-0.5 rounded text-[10px] font-black tracking-wider uppercase bg-amber-500/15 text-amber-400 border border-amber-500/30 shrink-0 self-center">
-                    SPOILER
+                    {t("post.spoilerUpperBadge")}
                 </span>
             )}
             <h2

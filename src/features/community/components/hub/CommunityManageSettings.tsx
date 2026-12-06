@@ -7,8 +7,9 @@ import {
     useTransferCommunityOwnershipMutation,
     useUpdateCommunityMutation,
 } from "@/shared/api/useQueries";
-import { extractMemberList } from "@/shared/api";
+import { extractMemberList, validateImageFile } from "@/shared/api";
 import { uploadImageToR2 } from "@/shared/services/upload-service";
+import { useTimedToast } from "../../utils/communityHelpers";
 import { ImageCropperModal } from "@/shared/components/ui/ImageCropperModal";
 import { DEFAULT_BG, DEFAULT_GAME_LOGO } from "@/shared/constants/images";
 import { AppIcon as FontAwesomeIcon } from "@/shared/components/ui/Icon";
@@ -37,7 +38,6 @@ interface CommunityManageSettingsProps {
     communityBackdrop?: string;
     membersCount?: number;
     gameName?: string;
-    isVi: boolean;
     userRole?: string;
     onNavigateRules?: () => void;
 }
@@ -60,7 +60,6 @@ export const CommunityManageSettings = ({
     communityBackdrop = "",
     membersCount = 0,
     gameName = "",
-    isVi,
     onNavigateRules,
 }: CommunityManageSettingsProps) => {
     const { t } = useTranslation();
@@ -78,16 +77,48 @@ export const CommunityManageSettings = ({
     );
     const [logoPreview, setLogoPreview] = useState(communityLogo);
     const [backdropPreview, setBackdropPreview] = useState(communityBackdrop);
+    const [nameError, setNameError] = useState(false);
     const [cropTarget, setCropTarget] = useState<{
         kind: "logo" | "backdrop";
         rawSrc: string;
     } | null>(null);
     const [isUploadingMedia, setIsUploadingMedia] = useState<"logo" | "backdrop" | null>(null);
+    const nameInputRef = useRef<HTMLInputElement>(null);
     const logoInputRef = useRef<HTMLInputElement>(null);
     const coverInputRef = useRef<HTMLInputElement>(null);
 
+    const { message: toastMessage, isError: toastIsError, showToast, clearToast } = useTimedToast(3500);
+
+    // Sync local form state when switching communities or receiving fresh server props
+    const tagsKey = communityTags.join(", ");
+    const propsSyncKey = `${communityId ?? ""}\u0000${communityName}\u0000${communityDescription}\u0000${tagsKey}\u0000${communityPrivacy ?? ""}\u0000${communityLogo ?? ""}\u0000${communityBackdrop ?? ""}`;
+    const [prevPropsSyncKey, setPrevPropsSyncKey] = useState(propsSyncKey);
+    if (prevPropsSyncKey !== propsSyncKey) {
+        setPrevPropsSyncKey(propsSyncKey);
+        setName(communityName);
+        setDescription(communityDescription);
+        setTagsInput(tagsKey);
+        setPrivacy(normalizePrivacy(communityPrivacy));
+        setLogoPreview(communityLogo);
+        setBackdropPreview(communityBackdrop);
+        setNameError(false);
+    }
+
+    const isDirty =
+        name.trim() !== communityName.trim() ||
+        description.trim() !== communityDescription.trim() ||
+        tagsInput.trim() !== tagsKey.trim() ||
+        privacy !== normalizePrivacy(communityPrivacy);
+
     const handleSelectMediaFile = (kind: "logo" | "backdrop", file?: File | null) => {
         if (!file) return;
+        try {
+            validateImageFile(file, kind === "logo" ? "community-logo" : "community-cover");
+        } catch (err: unknown) {
+            const msg = err instanceof Error ? err.message : t("hub.toastUploadFailed");
+            showToast(msg, true);
+            return;
+        }
         const reader = new FileReader();
         reader.onload = () => {
             if (typeof reader.result === "string") {
@@ -112,7 +143,7 @@ export const CommunityManageSettings = ({
                 postId: communityId,
             });
             const uploadedUrl = uploaded.imageUrl || uploaded.url;
-            if (!uploadedUrl) throw new Error("Upload did not return a public URL");
+            if (!uploadedUrl) throw new Error(t("hub.uploadNoUrlError"));
 
             await updateCommunityMutation.mutateAsync({
                 id: communityId,
@@ -125,11 +156,11 @@ export const CommunityManageSettings = ({
             }
             showToast(
                 kind === "logo"
-                    ? (isVi ? "Đã cập nhật logo cộng đồng!" : "Community logo updated!")
-                    : (isVi ? "Đã cập nhật ảnh bìa cộng đồng!" : "Community cover updated!")
+                    ? t("hub.toastLogoUpdated")
+                    : t("hub.toastCoverUpdated")
             );
         } catch (err: unknown) {
-            const msg = err instanceof Error ? err.message : (isVi ? "Tải ảnh lên thất bại." : "Failed to upload image.");
+            const msg = err instanceof Error ? err.message : t("hub.toastUploadFailed");
             showToast(msg, true);
         } finally {
             setIsUploadingMedia(null);
@@ -144,28 +175,22 @@ export const CommunityManageSettings = ({
             .filter((m) => m.role !== "owner" && m.status !== "banned" && m.status !== "pending")
             .map((m) => ({
                 id: m.userId,
-                label: m.user?.name || m.user?.displayName || m.user?.username || `Member (${m.userId.slice(0, 6)})`,
+                label: m.user?.name || m.user?.displayName || m.user?.username || t("hub.memberWithId", { id: m.userId.slice(0, 6) }),
                 handle: m.user?.username ? `@${m.user.username}` : "",
                 role: m.role || "member",
             }));
-    }, [membersData]);
-
-    // Feedback banner
-    const [toastMessage, setToastMessage] = useState<string | null>(null);
-    const [toastIsError, setToastIsError] = useState(false);
-    const showToast = (msg: string, isError = false) => {
-        setToastIsError(isError);
-        setToastMessage(msg);
-        setTimeout(() => setToastMessage(null), 3500);
-    };
+    }, [membersData, t]);
 
     const handleSaveGeneral = async () => {
         if (!communityId) return;
         const trimmedName = name.trim();
         if (!trimmedName) {
-            showToast(isVi ? "Tên cộng đồng không được để trống." : "Community name cannot be empty.", true);
+            setNameError(true);
+            nameInputRef.current?.focus();
+            showToast(t("hub.toastNameEmpty"), true);
             return;
         }
+        setNameError(false);
         const parsedTags = tagsInput
             .split(",")
             .map((tag) => tag.trim())
@@ -183,7 +208,7 @@ export const CommunityManageSettings = ({
             });
             showToast(t("hub.communitymanagesettings_199"));
         } catch (err: unknown) {
-            const msg = err instanceof Error ? err.message : (isVi ? "Không thể lưu cài đặt cộng đồng." : "Failed to save community settings.");
+            const msg = err instanceof Error ? err.message : t("hub.toastSettingsSaveFailed");
             showToast(msg, true);
         }
     };
@@ -196,7 +221,7 @@ export const CommunityManageSettings = ({
 
     const handleConfirmTransfer = async () => {
         if (!communityId || !transferTargetId) {
-            showToast(isVi ? "Vui lòng chọn thành viên nhận quyền sở hữu." : "Please select a member to transfer ownership to.", true);
+            showToast(t("hub.toastSelectTransferMember"), true);
             return;
         }
         const target = transferCandidates.find((c) => c.id === transferTargetId);
@@ -207,25 +232,16 @@ export const CommunityManageSettings = ({
             });
             setIsTransferModalOpen(false);
             setTransferTargetId("");
-            showToast(
-                isVi
-                    ? `Đã chuyển giao quyền Trưởng cộng đồng cho ${target?.label || "thành viên"}.`
-                    : `Ownership transferred to ${target?.label || "member"}.`
-            );
+            showToast(t("hub.toastOwnershipTransferred", { name: target?.label || t("hub.memberFallback") }));
         } catch (err: unknown) {
-            const msg = err instanceof Error ? err.message : (isVi ? "Chuyển quyền sở hữu thất bại." : "Failed to transfer ownership.");
+            const msg = err instanceof Error ? err.message : t("hub.toastTransferFailed");
             showToast(msg, true);
         }
     };
 
     const handleConfirmDelete = async () => {
         if (deleteConfirmName.trim().toLowerCase() !== communityName.trim().toLowerCase()) {
-            showToast(
-                isVi
-                    ? `Tên cộng đồng nhập không khớp với "${communityName}".`
-                    : `Community name does not match "${communityName}".`,
-                true
-            );
+            showToast(t("hub.toastDeleteNameMismatch", { name: communityName }), true);
             return;
         }
         if (!communityId) return;
@@ -236,7 +252,7 @@ export const CommunityManageSettings = ({
             showToast(t("hub.communitymanagesettings_202"));
             navigate({ to: "/community" });
         } catch (err: unknown) {
-            const msg = err instanceof Error ? err.message : (isVi ? "Xóa cộng đồng thất bại." : "Failed to delete community.");
+            const msg = err instanceof Error ? err.message : t("hub.toastDeleteFailed");
             showToast(msg, true);
         }
     };
@@ -258,7 +274,7 @@ export const CommunityManageSettings = ({
                     </div>
                     <button
                         type="button"
-                        onClick={() => setToastMessage(null)}
+                        onClick={clearToast}
                         className="text-text-muted hover:text-text cursor-pointer"
                     >
                         <FontAwesomeIcon icon={faXmark} />
@@ -270,12 +286,10 @@ export const CommunityManageSettings = ({
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-divider-primary/40">
                 <div>
                     <h2 className="text-base sm:text-lg font-mono font-bold tracking-wider text-text uppercase">
-                        COMMUNITY SETTINGS
+                        {t("hub.manageSettingsTitle")}
                     </h2>
                     <p className="text-xs text-text-muted mt-0.5">
-                        {isVi
-                            ? `Cấu hình thông tin, thẻ khám phá và quyền tham gia cho ${communityName}.`
-                            : `Configure identity, discovery tags, and membership privacy for ${communityName}.`}
+                        {t("hub.manageSettingsDesc", { name: communityName })}
                     </p>
                 </div>
 
@@ -283,13 +297,13 @@ export const CommunityManageSettings = ({
                     type="button"
                     disabled={updateCommunityMutation.isPending}
                     onClick={handleSaveGeneral}
-                    title={isVi ? "Lưu thay đổi" : "Save changes"}
+                    title={t("hub.saveChangesTooltip")}
                     className="px-3 py-1.5 rounded-[4px] bg-primary hover:bg-primary/90 disabled:opacity-50 text-xs font-bold text-white flex items-center gap-1.5 transition-colors cursor-pointer self-start sm:self-auto shadow-sm"
                 >
                     <FontAwesomeIcon icon={faCheck} className="text-xs" />
                     <span>
                         {updateCommunityMutation.isPending
-                            ? (isVi ? "Đang lưu..." : "Saving...")
+                            ? t("hub.saving")
                             : t("hub.communitymanagesettings_203")}
                     </span>
                 </button>
@@ -299,7 +313,7 @@ export const CommunityManageSettings = ({
             <div className="p-4 rounded-[6px] bg-surface-inner/50 border border-divider-primary/50 flex flex-col gap-4">
                 <span className="text-xs font-mono font-bold uppercase tracking-wider text-text flex items-center gap-2">
                     <span className="w-1.5 h-1.5 rounded-full bg-primary" />
-                    <span>GENERAL</span>
+                    <span>{t("hub.settingsSectionGeneral")}</span>
                 </span>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -309,10 +323,16 @@ export const CommunityManageSettings = ({
                             {t("hub.communitymanagesettings_204")}
                         </label>
                         <input
+                            ref={nameInputRef}
                             type="text"
                             value={name}
-                            onChange={(e) => setName(e.target.value)}
-                            className="h-8 px-3 rounded-[4px] bg-surface border border-divider-primary text-xs text-text focus:outline-none focus:border-primary"
+                            onChange={(e) => {
+                                setName(e.target.value);
+                                if (nameError && e.target.value.trim()) setNameError(false);
+                            }}
+                            className={`h-8 px-3 rounded-[4px] bg-surface border text-xs text-text focus:outline-none ${
+                                nameError ? "border-rose-500 focus:border-rose-400" : "border-divider-primary focus:border-primary"
+                            }`}
                         />
                     </div>
 
@@ -377,12 +397,12 @@ export const CommunityManageSettings = ({
                     <div className="flex items-center gap-3 p-2.5 rounded bg-surface border border-divider-primary/40">
                         <img
                             src={logoPreview || DEFAULT_GAME_LOGO}
-                            alt="Logo preview"
+                            alt={t("hub.logoPreviewAlt")}
                             className="w-10 h-10 rounded-[4px] object-cover bg-surface-inner shrink-0"
                         />
                         <div className="flex flex-col min-w-0 flex-1">
-                            <span className="text-xs font-bold text-text truncate">Logo</span>
-                            <span className="text-[10px] font-mono text-text-faint truncate">1:1 WebP, max 5MB</span>
+                            <span className="text-xs font-bold text-text truncate">{t("hub.logoLabel")}</span>
+                            <span className="text-[10px] font-mono text-text-faint truncate">{t("hub.logoHint")}</span>
                         </div>
                         <button
                             type="button"
@@ -393,8 +413,8 @@ export const CommunityManageSettings = ({
                             <FontAwesomeIcon icon={faCamera} className="text-[11px]" />
                             <span>
                                 {isUploadingMedia === "logo"
-                                    ? (isVi ? "Đang tải..." : "Uploading...")
-                                    : (isVi ? "Đổi logo" : "Change")}
+                                    ? t("hub.uploading")
+                                    : t("hub.changeLogoBtn")}
                             </span>
                         </button>
                     </div>
@@ -402,12 +422,12 @@ export const CommunityManageSettings = ({
                     <div className="flex items-center gap-3 p-2.5 rounded bg-surface border border-divider-primary/40">
                         <img
                             src={backdropPreview || DEFAULT_BG}
-                            alt="Cover preview"
+                            alt={t("hub.coverPreviewAlt")}
                             className="w-16 h-10 rounded-[4px] object-cover bg-surface-inner shrink-0"
                         />
                         <div className="flex flex-col min-w-0 flex-1">
-                            <span className="text-xs font-bold text-text truncate">Cover Banner</span>
-                            <span className="text-[10px] font-mono text-text-faint truncate">16:9 WebP, max 10MB</span>
+                            <span className="text-xs font-bold text-text truncate">{t("hub.coverBannerLabel")}</span>
+                            <span className="text-[10px] font-mono text-text-faint truncate">{t("hub.coverBannerHint")}</span>
                         </div>
                         <button
                             type="button"
@@ -418,8 +438,8 @@ export const CommunityManageSettings = ({
                             <FontAwesomeIcon icon={faCamera} className="text-[11px]" />
                             <span>
                                 {isUploadingMedia === "backdrop"
-                                    ? (isVi ? "Đang tải..." : "Uploading...")
-                                    : (isVi ? "Đổi bìa" : "Change")}
+                                    ? t("hub.uploading")
+                                    : t("hub.changeCoverBtn")}
                             </span>
                         </button>
                     </div>
@@ -430,7 +450,7 @@ export const CommunityManageSettings = ({
             <div className="p-4 rounded-[6px] bg-surface-inner/50 border border-divider-primary/50 flex flex-col gap-3">
                 <span className="text-xs font-mono font-bold uppercase tracking-wider text-text flex items-center gap-2">
                     <span className="w-1.5 h-1.5 rounded-full bg-primary" />
-                    <span>DISCOVERY</span>
+                    <span>{t("hub.settingsSectionDiscovery")}</span>
                 </span>
 
                 <div className="flex flex-col gap-1.5">
@@ -441,7 +461,7 @@ export const CommunityManageSettings = ({
                         type="text"
                         value={tagsInput}
                         onChange={(e) => setTagsInput(e.target.value)}
-                        placeholder={isVi ? "vd: rpg, co-op, indie" : "e.g. rpg, co-op, indie"}
+                        placeholder={t("hub.tagsPlaceholder")}
                         className="h-8 px-3 rounded-[4px] bg-surface border border-divider-primary text-xs text-text focus:outline-none focus:border-primary"
                     />
                 </div>
@@ -451,7 +471,7 @@ export const CommunityManageSettings = ({
             <div className="p-4 rounded-[6px] bg-surface-inner/50 border border-divider-primary/50 flex flex-col gap-3">
                 <span className="text-xs font-mono font-bold uppercase tracking-wider text-text flex items-center gap-2">
                     <span className="w-1.5 h-1.5 rounded-full bg-primary" />
-                    <span>MEMBERSHIP &amp; PRIVACY</span>
+                    <span>{t("hub.settingsSectionPrivacy")}</span>
                 </span>
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-1">
@@ -467,7 +487,7 @@ export const CommunityManageSettings = ({
                         <div className="flex items-center justify-between">
                             <span className="text-xs font-mono font-bold uppercase tracking-wider text-text flex items-center gap-1.5">
                                 <FontAwesomeIcon icon={faUnlock} className="text-xs text-emerald-400" />
-                                <span>OPEN</span>
+                                <span>{t("hub.privacyOpen")}</span>
                             </span>
                             {privacy === "public" && (
                                 <FontAwesomeIcon icon={faCheck} className="text-primary text-xs" />
@@ -490,7 +510,7 @@ export const CommunityManageSettings = ({
                         <div className="flex items-center justify-between">
                             <span className="text-xs font-mono font-bold uppercase tracking-wider text-text flex items-center gap-1.5">
                                 <FontAwesomeIcon icon={faUserCheck} className="text-xs text-amber-400" />
-                                <span>APPROVAL REQUIRED</span>
+                                <span>{t("hub.privacyApproval")}</span>
                             </span>
                             {privacy === "private" && (
                                 <FontAwesomeIcon icon={faCheck} className="text-primary text-xs" />
@@ -513,7 +533,7 @@ export const CommunityManageSettings = ({
                         <div className="flex items-center justify-between">
                             <span className="text-xs font-mono font-bold uppercase tracking-wider text-text flex items-center gap-1.5">
                                 <FontAwesomeIcon icon={faLock} className="text-xs text-rose-400" />
-                                <span>RESTRICTED</span>
+                                <span>{t("hub.privacyRestricted")}</span>
                             </span>
                             {privacy === "invite_only" && (
                                 <FontAwesomeIcon icon={faCheck} className="text-primary text-xs" />
@@ -530,26 +550,29 @@ export const CommunityManageSettings = ({
             <div className="p-4 rounded-[6px] bg-surface-inner/50 border border-divider-primary/50 flex flex-col gap-4">
                 <span className="text-xs font-mono font-bold uppercase tracking-wider text-text flex items-center gap-2">
                     <span className="w-1.5 h-1.5 rounded-full bg-primary" />
-                    <span>{isVi ? "QUY TẮC CỘNG ĐỒNG" : "COMMUNITY RULES"}</span>
+                    <span>{t("hub.manageRulesTitle")}</span>
                 </span>
 
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-3 rounded-[6px] bg-surface border border-divider-primary/60">
                     <div className="flex flex-col gap-1 min-w-0">
                         <span className="text-xs font-bold text-text">
-                            {isVi ? "Quản lý quy tắc cộng đồng" : "Manage Community Rules"}
+                            {t("hub.manageRulesCardTitle")}
                         </span>
                         <span className="text-[11px] text-text-muted">
-                            {isVi
-                                ? "Thiết lập và chỉnh sửa các quy tắc để thành viên tuân thủ."
-                                : "Set and edit rules for members to follow."}
+                            {t("hub.manageRulesCardDesc")}
                         </span>
                     </div>
                     <button
                         type="button"
-                        onClick={onNavigateRules}
+                        onClick={() => {
+                            if (isDirty && !window.confirm(t("hub.confirmDiscardUnsaved", { defaultValue: "Bạn có thay đổi chưa lưu. Rời khỏi trang cài đặt?" }))) {
+                                return;
+                            }
+                            onNavigateRules?.();
+                        }}
                         className="px-4 py-1.5 rounded-[4px] bg-surface-inner hover:bg-surface-hover border border-divider-primary text-xs font-semibold text-text transition-colors cursor-pointer shrink-0"
                     >
-                        {isVi ? "Chỉnh sửa quy tắc" : "Edit Rules"}
+                        {t("hub.editRulesBtn")}
                     </button>
                 </div>
             </div>
@@ -558,21 +581,26 @@ export const CommunityManageSettings = ({
             <CommunityDangerZone
                 communityName={communityName}
                 membersCount={membersCount}
-                isVi={isVi}
                 t={t}
                 transferCandidates={transferCandidates}
                 isTransferModalOpen={isTransferModalOpen}
                 transferTargetId={transferTargetId}
                 isTransferring={transferOwnershipMutation.isPending}
                 onOpenTransferModal={() => setIsTransferModalOpen(true)}
-                onCloseTransferModal={() => setIsTransferModalOpen(false)}
+                onCloseTransferModal={() => {
+                    setIsTransferModalOpen(false);
+                    setTransferTargetId("");
+                }}
                 onTransferTargetChange={setTransferTargetId}
                 onConfirmTransfer={handleConfirmTransfer}
                 isDeleteModalOpen={isDeleteModalOpen}
                 deleteConfirmName={deleteConfirmName}
                 isDeleting={deleteCommunityMutation.isPending}
                 onOpenDeleteModal={() => setIsDeleteModalOpen(true)}
-                onCloseDeleteModal={() => setIsDeleteModalOpen(false)}
+                onCloseDeleteModal={() => {
+                    setIsDeleteModalOpen(false);
+                    setDeleteConfirmName("");
+                }}
                 onDeleteConfirmNameChange={setDeleteConfirmName}
                 onConfirmDelete={handleConfirmDelete}
             />
@@ -584,8 +612,8 @@ export const CommunityManageSettings = ({
                     outputWidth={cropTarget.kind === "logo" ? 512 : 1600}
                     title={
                         cropTarget.kind === "logo"
-                            ? (isVi ? "Căn chỉnh Logo cộng đồng" : "Crop Community Logo")
-                            : (isVi ? "Căn chỉnh Ảnh bìa cộng đồng" : "Crop Community Cover")
+                            ? t("hub.cropLogoTitle")
+                            : t("hub.cropCoverTitle")
                     }
                     onClose={() => setCropTarget(null)}
                     onSave={handleSaveCroppedMedia}

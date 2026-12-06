@@ -3,13 +3,13 @@ import { AppIcon as FontAwesomeIcon } from "@/shared/components/ui/Icon";
 import { Keyboard as faKeyboard, X as faXmark, Compass as faCompass, Globe as faGlobe, Newspaper as faNewspaper, Images as faImages, Bell as faBell } from "@phosphor-icons/react";
 import { useTranslation } from "@/shared/hooks/useTranslate";
 import { useShortcutsStore } from "@/shared/store/useShortcutsStore";
+import { ENABLE_LANGUAGE_SWITCH } from "@/shared/store/useThemeStore";
 import { isMacSystem, formatKeyCap } from "@/shared/hooks/useHotkeys";
 import { useRegisterOverlay } from "@/shared/utils/overlayManager";
 
 interface ShortcutDef {
     keys: string[][]; // Alternative combos or sequence
-    descriptionVi: string;
-    descriptionEn: string;
+    descriptionKey: string;
     badge?: string;
     isSequence?: boolean;
 }
@@ -17,14 +17,12 @@ interface ShortcutDef {
 interface ShortcutGroup {
     id: string;
     icon: typeof faKeyboard;
-    titleVi: string;
-    titleEn: string;
+    titleKey: string;
     items: ShortcutDef[];
 }
 
 export const ShortcutsCheatsheetModal = () => {
-    const { language } = useTranslation();
-    const isVi = language === "vi";
+    const { t } = useTranslation();
     const isMac = isMacSystem();
 
     const isCheatsheetOpen = useShortcutsStore((state) => state.isCheatsheetOpen);
@@ -41,86 +39,75 @@ export const ShortcutsCheatsheetModal = () => {
         {
             id: "global",
             icon: faGlobe,
-            titleVi: "Phím tắt Toàn cục (Global)",
-            titleEn: "Global Shortcuts",
+            titleKey: "shortcuts.groups.global",
             items: [
                 {
                     keys: [["\\"]],
-                    descriptionVi: "Mở / Đóng bảng phím tắt này",
-                    descriptionEn: "Toggle shortcuts cheatsheet",
+                    descriptionKey: "shortcuts.items.toggleCheatsheet",
                 },
                 {
                     keys: [["/"]],
-                    descriptionVi: "Tìm kiếm nhanh (Focus Search)",
-                    descriptionEn: "Quick search / Focus Search",
+                    descriptionKey: "shortcuts.items.quickSearch",
                 },
                 {
                     keys: [["Mod", "K"]],
-                    descriptionVi: "Mở hộp thoại Tạo bài viết mới",
-                    descriptionEn: "Open Create Post modal",
+                    descriptionKey: "shortcuts.items.openCreatePost",
                 },
                 {
                     keys: [["Mod", "Enter"]],
-                    descriptionVi: "Gửi / Đăng bài (Post, Comment, Chat)",
-                    descriptionEn: "Submit / Send (Post, Comment, Chat)",
+                    descriptionKey: "shortcuts.items.submitForm",
                 },
                 {
                     keys: [["Esc"]],
-                    descriptionVi: "Đóng modal, dropdown, menu",
-                    descriptionEn: "Close modal, dropdown, menu",
+                    descriptionKey: "shortcuts.items.closeOverlay",
                 },
                 {
                     keys: [["T"]],
-                    descriptionVi: "Chuyển giao diện Sáng / Tối (Theme)",
-                    descriptionEn: "Toggle Dark / Light Theme",
+                    descriptionKey: "shortcuts.items.toggleTheme",
                 },
-                {
-                    keys: [["L"]],
-                    descriptionVi: "Đổi ngôn ngữ (Tiếng Việt ↔ English)",
-                    descriptionEn: "Toggle Language (VI ↔ EN)",
-                },
+                ...(ENABLE_LANGUAGE_SWITCH
+                    ? [
+                        {
+                            keys: [["L"]],
+                            descriptionKey: "shortcuts.items.toggleLanguage",
+                        },
+                    ]
+                    : []),
             ],
         },
         {
             id: "goto",
             icon: faCompass,
-            titleVi: "Điều hướng nhanh (Go-to: G + Phím)",
-            titleEn: "Quick Navigation (Go-to: G + Key)",
+            titleKey: "shortcuts.groups.goto",
             items: [
                 {
                     keys: [["G", "F"]],
-                    descriptionVi: "Bảng tin Trang chủ (/)",
-                    descriptionEn: "Home Feed (/)",
+                    descriptionKey: "shortcuts.items.goFeed",
                     isSequence: true,
                 },
                 {
                     keys: [["G", "C"]],
-                    descriptionVi: "Cộng đồng (/community)",
-                    descriptionEn: "Community hub",
+                    descriptionKey: "shortcuts.items.goCommunity",
                     isSequence: true,
                 },
                 {
                     keys: [["G", "G"]],
-                    descriptionVi: "Game Hub / Thư viện trò chơi",
-                    descriptionEn: "Game Hub / Library",
+                    descriptionKey: "shortcuts.items.goGame",
                     isSequence: true,
                 },
                 {
                     keys: [["G", "P"]],
-                    descriptionVi: "Hồ sơ cá nhân (/profile)",
-                    descriptionEn: "My Profile",
+                    descriptionKey: "shortcuts.items.goProfile",
                     isSequence: true,
                 },
                 {
                     keys: [["G", "N"]],
-                    descriptionVi: "Trung tâm thông báo",
-                    descriptionEn: "Notification center",
+                    descriptionKey: "shortcuts.items.goNotifications",
                     isSequence: true,
                 },
                 {
                     keys: [["G", "A"]],
-                    descriptionVi: "Cài đặt → Tài khoản & Bảo mật",
-                    descriptionEn: "Settings → Account & Security",
+                    descriptionKey: "shortcuts.items.goAccount",
                     isSequence: true,
                 },
             ],
@@ -128,69 +115,57 @@ export const ShortcutsCheatsheetModal = () => {
         {
             id: "feed",
             icon: faNewspaper,
-            titleVi: "Feed & Bài viết",
-            titleEn: "Feed & Post Navigation",
+            titleKey: "shortcuts.groups.feed",
             items: [
                 {
                     keys: [["J"], ["K"]],
-                    descriptionVi: "Cuộn xuống / lên bài viết kế tiếp",
-                    descriptionEn: "Navigate next / previous post",
+                    descriptionKey: "shortcuts.items.navPosts",
                 },
                 {
                     keys: [["A"], ["ArrowUp"]],
-                    descriptionVi: "Upvote bài viết đang chọn",
-                    descriptionEn: "Upvote active post",
+                    descriptionKey: "shortcuts.items.upvotePost",
                 },
                 {
                     keys: [["Z"], ["ArrowDown"]],
-                    descriptionVi: "Downvote bài viết đang chọn",
-                    descriptionEn: "Downvote active post",
+                    descriptionKey: "shortcuts.items.downvotePost",
                 },
                 {
                     keys: [["P"]],
-                    descriptionVi: "Ghim / Bỏ ghim bài viết",
-                    descriptionEn: "Pin / Unpin post",
+                    descriptionKey: "shortcuts.items.pinPost",
                 },
                 {
                     keys: [["B"]],
-                    descriptionVi: "Lưu / Bỏ lưu vào Dấu trang",
-                    descriptionEn: "Bookmark / Unbookmark active post",
+                    descriptionKey: "shortcuts.items.bookmarkPost",
                 },
             ],
         },
         {
             id: "media",
             icon: faImages,
-            titleVi: "Xem ảnh & Media",
-            titleEn: "Media & Viewer",
+            titleKey: "shortcuts.groups.media",
             items: [
                 {
                     keys: [["ArrowLeft"], ["ArrowRight"]],
-                    descriptionVi: "Xem ảnh trước / ảnh kế tiếp",
-                    descriptionEn: "Previous / Next image",
+                    descriptionKey: "shortcuts.items.navImages",
                 },
                 {
                     keys: [["Esc"]],
-                    descriptionVi: "Đóng cửa sổ xem ảnh",
-                    descriptionEn: "Close media viewer",
+                    descriptionKey: "shortcuts.items.closeMedia",
                 },
             ],
         },
         {
             id: "notifications-tabs",
             icon: faBell,
-            titleVi: "Thông báo & Tabs",
-            titleEn: "Notifications & Tabs",
+            titleKey: "shortcuts.groups.notificationsTabs",
             items: [
                 {
                     keys: [["Shift", "M"]],
-                    descriptionVi: "Đánh dấu tất cả thông báo đã đọc",
-                    descriptionEn: "Mark all notifications as read",
+                    descriptionKey: "shortcuts.items.markAllRead",
                 },
                 {
                     keys: [["1"], ["2"], ["3"], ["4"], ["5"], ["6"]],
-                    descriptionVi: "Chuyển tab nhanh (Search, Settings, Profile)",
-                    descriptionEn: "Quick tab switcher (Search, Settings, Profile)",
+                    descriptionKey: "shortcuts.items.quickTabs",
                 },
             ],
         },
@@ -215,7 +190,7 @@ export const ShortcutsCheatsheetModal = () => {
             return (
                 <div className="flex items-center gap-1 shrink-0">
                     {renderKeycap(item.keys[0][0])}
-                    <span className="text-[10px] text-text-faint font-semibold mx-0.5">{isVi ? "sau đó" : "then"}</span>
+                    <span className="text-[10px] text-text-faint font-semibold mx-0.5">{t("shortcuts.then")}</span>
                     {renderKeycap(item.keys[0][1])}
                 </div>
             );
@@ -247,7 +222,7 @@ export const ShortcutsCheatsheetModal = () => {
             <div className="flex items-center gap-2 pb-1.5 border-b border-border/50">
                 <FontAwesomeIcon icon={group.icon} className="text-primary text-xs" />
                 <h3 className="font-bold text-[11px] uppercase tracking-wider text-text-faint">
-                    {isVi ? group.titleVi : group.titleEn}
+                    {t(group.titleKey)}
                 </h3>
             </div>
 
@@ -258,7 +233,7 @@ export const ShortcutsCheatsheetModal = () => {
                         className="flex items-center justify-between gap-3 py-2 px-1 hover:bg-surface-inner/60 rounded-md transition-colors"
                     >
                         <span className="text-xs text-text-muted hover:text-text font-medium leading-tight">
-                            {isVi ? item.descriptionVi : item.descriptionEn}
+                            {t(item.descriptionKey)}
                         </span>
                         {renderCombos(item)}
                     </div>
@@ -285,12 +260,12 @@ export const ShortcutsCheatsheetModal = () => {
                         </div>
                         <div>
                             <h2 className="text-base sm:text-lg font-black text-text leading-tight">
-                                {isVi ? "Bảng Phím Tắt Hệ Thống" : "Keyboard Shortcuts Cheatsheet"}
+                                {t("shortcuts.title")}
                             </h2>
                             <p className="text-xs text-text-muted">
-                                {isVi
-                                    ? `Đang dùng hệ điều hành ${isMac ? "macOS (⌘ Cmd)" : "Windows / Linux (Ctrl)"}`
-                                    : `Detected ${isMac ? "macOS (⌘ Cmd)" : "Windows / Linux (Ctrl)"}`}
+                                {t("shortcuts.detectedOs", {
+                                    os: isMac ? "macOS (⌘ Cmd)" : "Windows / Linux (Ctrl)",
+                                })}
                             </p>
                         </div>
                     </div>
@@ -299,7 +274,7 @@ export const ShortcutsCheatsheetModal = () => {
                         type="button"
                         onClick={closeCheatsheet}
                         className="w-8 h-8 rounded-lg bg-surface hover:bg-surface-hover text-text-muted hover:text-text flex items-center justify-center transition-colors cursor-pointer"
-                        title={isVi ? "Đóng (Esc)" : "Close (Esc)"}
+                        title={t("shortcuts.closeTitle")}
                     >
                         <FontAwesomeIcon icon={faXmark} className="text-sm" />
                     </button>
@@ -324,13 +299,9 @@ export const ShortcutsCheatsheetModal = () => {
                 <div className="px-6 py-3 border-t border-border bg-surface-inner flex items-center justify-between text-[11px] text-text-muted shrink-0">
                     <div className="flex items-center gap-2">
                         <span className="w-1.5 h-1.5 rounded-full bg-primary" />
-                        <span>
-                            {isVi
-                                ? "Mẹo: Nhấn Esc hoặc \\ bất kỳ lúc nào để đóng bảng này"
-                                : "Tip: Press Esc or \\ anytime to close this cheatsheet"}
-                        </span>
+                        <span>{t("shortcuts.footerTip")}</span>
                     </div>
-                    <span className="font-mono text-text-faint text-[10px]">Ludon Shortcuts</span>
+                    <span className="font-mono text-text-faint text-[10px]">{t("shortcuts.footerBrand")}</span>
                 </div>
             </div>
         </div>

@@ -1,4 +1,5 @@
 import { type NotificationItem, type NotificationType } from '../types';
+import { translate } from '@/shared/hooks/useTranslate';
 
 export interface BackendNotificationDto {
   id: string;
@@ -24,7 +25,7 @@ export function mapBackendNotificationToItem(
   dto: BackendNotificationDto,
   currentUserId?: string,
 ): NotificationItem {
-  const actorName = dto.actor?.name || dto.actor?.username || 'Ai đó';
+  const actorName = dto.actor?.name || dto.actor?.username || translate('notification.defaultActor');
   const data = dto.data || {};
   const str = (v: unknown, fallback = ''): string =>
     typeof v === 'string' && v.length > 0
@@ -40,71 +41,100 @@ export function mapBackendNotificationToItem(
   switch (dto.type) {
     case 'POST_COMMENT':
       type = 'comment';
-      title = title || 'Bình luận mới';
+      title = title || translate('notification.types.postCommentTitle');
       message =
         message ||
-        `${actorName} đã bình luận bài viết của bạn: "${str(data.snippet)}"`;
+        translate('notification.types.postCommentMsg', {
+          actor: actorName,
+          snippet: str(data.snippet),
+        });
       link = str(data.postId) ? `/post/${str(data.postId)}` : '/';
       break;
     case 'COMMENT_REPLY':
       type = 'reply';
-      title = title || 'Phản hồi mới';
+      title = title || translate('notification.types.commentReplyTitle');
       message =
         message ||
-        `${actorName} đã trả lời bình luận của bạn: "${str(data.snippet)}"`;
+        translate('notification.types.commentReplyMsg', {
+          actor: actorName,
+          snippet: str(data.snippet),
+        });
       link = str(data.postId) ? `/post/${str(data.postId)}` : '/';
       break;
     case 'USER_MENTION': {
       type = 'mention';
       const isPostMention = dto.entityType === 'POST' || data.source === 'post';
-      title = title || 'Nhắc đến bạn';
+      title = title || translate('notification.types.mentionTitle');
       const snippet = str(data.snippet);
       const snippetSuffix = snippet ? `: "${snippet}"` : '';
       message =
         message ||
-        (isPostMention
-          ? `${actorName} đã nhắc đến bạn trong một bài viết${snippetSuffix}`
-          : `${actorName} đã nhắc đến bạn trong một bình luận${snippetSuffix}`);
+        translate(
+          isPostMention
+            ? 'notification.types.mentionPostMsg'
+            : 'notification.types.mentionCommentMsg',
+          { actor: actorName, snippet: snippetSuffix },
+        );
       link = str(data.postId) ? `/post/${str(data.postId)}` : '/';
       break;
     }
     case 'FRIEND_REQUEST':
       type = 'community';
-      title = title || 'Lời mời kết bạn';
-      message = message || `${actorName} đã gửi lời mời kết bạn`;
+      title = title || translate('notification.types.friendRequestTitle');
+      message =
+        message ||
+        translate('notification.types.friendRequestMsg', { actor: actorName });
       link = dto.actor?.username ? `/profile/${dto.actor.username}` : '/';
       break;
     case 'FRIEND_ACCEPT':
       type = 'community';
-      title = title || 'Chấp nhận kết bạn';
-      message = message || `${actorName} đã đồng ý lời mời kết bạn`;
+      title = title || translate('notification.types.friendAcceptTitle');
+      message =
+        message ||
+        translate('notification.types.friendAcceptMsg', { actor: actorName });
       link = dto.actor?.username ? `/profile/${dto.actor.username}` : '/';
       break;
     case 'GUESTBOOK_NEW':
       type = 'community';
-      title = title || 'Lưu bút mới';
+      title = title || translate('notification.types.guestbookTitle');
       message =
-        message || `${actorName} đã ký lưu bút: "${str(data.snippet)}"`;
+        message ||
+        translate('notification.types.guestbookMsg', {
+          actor: actorName,
+          snippet: str(data.snippet),
+        });
       link = dto.actor?.username
         ? `/profile/${dto.actor.username}?tab=guestbook`
         : '/';
       break;
     case 'COMMUNITY_JOIN_REQUEST':
       type = 'community';
-      title = title || 'Yêu cầu tham gia cộng đồng';
+      title = title || translate('notification.types.communityJoinTitle');
       message =
         message ||
-        `${actorName} muốn tham gia ${str(data.communityName, 'cộng đồng của bạn')}`;
+        translate('notification.types.communityJoinMsg', {
+          actor: actorName,
+          community: str(
+            data.communityName,
+            translate('notification.defaultCommunityOwn'),
+          ),
+        });
       link = str(data.communityId)
         ? `/community/${str(data.communityId)}/manage`
         : '/community';
       break;
     case 'COMMUNITY_ROLE_CHANGED':
       type = 'community';
-      title = title || 'Cập nhật vai trò';
+      title = title || translate('notification.types.communityRoleTitle');
       message =
         message ||
-        `Vai trò trong ${str(data.communityName, 'cộng đồng')} đổi thành ${str(data.newRole)}`;
+        translate('notification.types.communityRoleMsg', {
+          community: str(
+            data.communityName,
+            translate('notification.defaultCommunity'),
+          ),
+          role: str(data.newRole),
+        });
       link = str(data.communityId)
         ? `/community/${str(data.communityId)}`
         : '/community';
@@ -112,9 +142,10 @@ export function mapBackendNotificationToItem(
     case 'POST_LIKE':
     case 'POST_VOTE_MILESTONE':
       type = 'like';
-      title = title || 'Lượt thích mới';
+      title = title || translate('notification.types.postLikeTitle');
       message =
-        message || `${actorName} đã thích bài viết của bạn`;
+        message ||
+        translate('notification.types.postLikeMsg', { actor: actorName });
       link = dto.entityId || str(data.postId)
         ? `/post/${dto.entityId || str(data.postId)}`
         : '/';
@@ -122,9 +153,9 @@ export function mapBackendNotificationToItem(
     case 'SYSTEM_ANNOUNCEMENT':
     default:
       type = 'system';
-      title = title || 'Thông báo hệ thống';
+      title = title || translate('notification.types.systemTitle');
       message =
-        message || dto.content || 'Bạn có thông báo mới từ hệ thống Ludon';
+        message || dto.content || translate('notification.types.systemDefaultMsg');
       link = str(data.link, '/');
       break;
   }

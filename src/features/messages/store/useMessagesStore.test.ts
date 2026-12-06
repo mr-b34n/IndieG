@@ -46,4 +46,38 @@ describe("useMessagesStore", () => {
         );
         expect(useMessagesStore.getState().unreadCount).toBe(1);
     });
+
+    it("tracks peer typing state per conversation and clears it on incoming message", () => {
+        useMessagesStore.getState().setPeerTyping("c1", "u2", true);
+        expect(useMessagesStore.getState().typingByConversation).toEqual({ c1: "u2" });
+
+        // Incoming message from typing peer automatically clears typing status
+        useMessagesStore.getState().pushIncomingMessage(
+            {
+                id: "m10",
+                conversationId: "c1",
+                senderId: "u2",
+                recipientId: "u1",
+                content: "Done typing",
+                createdAt: new Date().toISOString(),
+            },
+            "u1"
+        );
+        expect(useMessagesStore.getState().typingByConversation.c1).toBeNull();
+
+        // Explicit stop typing clears status
+        useMessagesStore.getState().setPeerTyping("c1", "u2", true);
+        useMessagesStore.getState().setPeerTyping("c1", "u2", false);
+        expect(useMessagesStore.getState().typingByConversation.c1).toBeNull();
+    });
+
+    it("increments reconnectTick and resets it with store reset", () => {
+        expect(useMessagesStore.getState().reconnectTick).toBe(0);
+        useMessagesStore.getState().bumpReconnectTick();
+        useMessagesStore.getState().bumpReconnectTick();
+        expect(useMessagesStore.getState().reconnectTick).toBe(2);
+
+        useMessagesStore.getState().reset();
+        expect(useMessagesStore.getState().reconnectTick).toBe(0);
+    });
 });

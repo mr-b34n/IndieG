@@ -4,7 +4,7 @@ import { AppIcon as FontAwesomeIcon } from "@/shared/components/ui/Icon";
 import { Users as faUsers, Eye as faEye, EyeSlash as faEyeSlash, Monitor as faDesktop, User as faUser, Lightning as faBolt, GameController as faGamepad, CircleNotch as faSpinner } from "@phosphor-icons/react";
 import type { LibraryGame, ProfileIdentity, CommunityReputation, RecentActivityItem } from "../../types";
 import type { CommunityDto } from "@/shared/api/types";
-import { GEAR_CATEGORIES } from "../../constants";
+import { getGearCategories } from "../../constants";
 import { useTranslation, type TranslateFn } from "@/shared/hooks/useTranslate";
 import { BioEditor, BioRenderer, isBioEmpty, parseBio } from "../../bio";
 
@@ -66,7 +66,8 @@ export const OverviewTab = ({
               backdrop: (rep as unknown as { backdrop?: string; banner?: string }).backdrop || (rep as unknown as { backdrop?: string; banner?: string }).banner || (typeof rep.icon === 'string' && rep.icon.startsWith('http') ? rep.icon : undefined),
           }));
 
-    const filledGear = GEAR_CATEGORIES.filter((cat) => gearData[cat.value]?.trim());
+    const gearCategories = getGearCategories(tr);
+    const filledGear = gearCategories.filter((cat) => gearData[cat.value]?.trim());
 
     const isSectionHidden = (sectionId: string) => !!hiddenSections[sectionId];
     const isSectionVisible = (sectionId: string) => isCustomizeMode || !isSectionHidden(sectionId);
@@ -119,7 +120,7 @@ export const OverviewTab = ({
                             <div className="flex items-center justify-between pb-2 mb-3">
                                 <div className="flex items-center gap-2">
                                     <FontAwesomeIcon icon={faUser} className="text-primary text-xs" />
-                                    <h3 className="text-xs font-bold uppercase tracking-wider text-text">Player Identity</h3>
+                                    <h3 className="text-xs font-bold uppercase tracking-wider text-text">{tr("profile.playerIdentityTitle")}</h3>
                                 </div>
                                 <div className="flex items-center gap-2">
                                     {renderToggleBtn("playerIdentity")}
@@ -139,14 +140,14 @@ export const OverviewTab = ({
                                     {isBioBlank ? (
                                         <div className="py-4 px-3 flex flex-col items-center justify-center text-center gap-1.5 h-full">
                                             <span className="text-xs font-mono font-bold uppercase tracking-widest text-primary">
-                                                {identity.name || "Gamer"}
+                                                {identity.name || tr("profile.defaultGamerName")}
                                             </span>
                                             <p className="text-xs text-text-muted italic">
-                                                {tr("profile.empty.bioDetail", { defaultValue: "Chưa thiết lập mô tả tiểu sử character." })}
+                                                {tr("profile.empty.bioDetail")}
                                             </p>
                                             {isOwnProfile && (
                                                 <p className="text-[11px] text-text-faint">
-                                                    {tr("profile.empty.bioEditPrompt", { defaultValue: "Bấm \"Chỉnh sửa hồ sơ\" để viết mô tả tiểu sử cho nhân vật." })}
+                                                    {tr("profile.empty.bioEditPrompt")}
                                                 </p>
                                             )}
                                         </div>
@@ -164,20 +165,20 @@ export const OverviewTab = ({
                             <div className="flex items-center justify-between pb-2">
                                 <div className="flex items-center gap-2">
                                     <FontAwesomeIcon icon={faBolt} className="text-primary text-xs" />
-                                    <h3 className="text-xs font-bold uppercase tracking-wider text-text">Recent Activity</h3>
+                                    <h3 className="text-xs font-bold uppercase tracking-wider text-text">{tr("profile.recentActivityTitle")}</h3>
                                 </div>
                                 <div className="flex items-center gap-2">
                                     {renderToggleBtn("recentActivity")}
-                                    <span className="text-[10px] font-medium text-text-muted">Live Feed</span>
+                                    <span className="text-[10px] font-medium text-text-muted">{tr("profile.liveFeed")}</span>
                                 </div>
                             </div>
 
                             {activities.length === 0 ? (
                                 <div className="py-6 px-4 rounded-[8px] bg-surface-inner flex flex-col items-center justify-center gap-2 text-center flex-1">
-                                    <span className="text-text-muted text-xs">No recent activity.</span>
+                                    <span className="text-text-muted text-xs">{tr("profile.empty.activityText")}</span>
                                     {isOwnProfile && (
                                         <span className="text-[11px] text-text-faint">
-                                            Hoạt động bài viết và tương tác của bạn sẽ xuất hiện tại đây.
+                                            {tr("profile.ownActivityHint")}
                                         </span>
                                     )}
                                 </div>
@@ -214,11 +215,11 @@ export const OverviewTab = ({
                                 <div className="flex items-center justify-between pb-2">
                                     <div className="flex items-center gap-2">
                                         <FontAwesomeIcon icon={faUsers} className="text-primary text-xs" />
-                                        <h3 className="text-xs font-bold uppercase tracking-wider text-text">Community Reputation</h3>
+                                        <h3 className="text-xs font-bold uppercase tracking-wider text-text">{tr("profile.communityReputationTitle")}</h3>
                                     </div>
                                     <div className="flex items-center gap-2">
                                         {renderToggleBtn("communityReputation")}
-                                        <span className="text-[10px] font-medium text-text-muted">{displayCommunityList.length} Joined</span>
+                                        <span className="text-[10px] font-medium text-text-muted">{tr("profile.communitiesJoinedCount", { count: displayCommunityList.length })}</span>
                                     </div>
                                 </div>
 
@@ -279,7 +280,7 @@ export const OverviewTab = ({
                                 <div className="flex items-center justify-between pb-2">
                                     <div className="flex items-center gap-2">
                                         <FontAwesomeIcon icon={faDesktop} className="text-primary text-xs" />
-                                        <h3 className="text-xs font-bold uppercase tracking-wider text-text">Battlestation Loadout</h3>
+                                        <h3 className="text-xs font-bold uppercase tracking-wider text-text">{tr("profile.battlestationLoadoutTitle")}</h3>
                                     </div>
                                     <div className="flex items-center gap-2">
                                         {renderToggleBtn("connectedAccounts")}
@@ -290,10 +291,10 @@ export const OverviewTab = ({
                                 {isCustomizeMode ? (
                                     <div className="flex flex-col gap-3 p-3 bg-surface-inner rounded-[10px]">
                                         <span className="text-[10px] font-mono font-bold text-primary uppercase tracking-wider">
-                                            {tr("profile.battlestationUpdate", { defaultValue: "Cập nhật thông tin thiết bị góc máy" })}
+                                            {tr("profile.battlestationUpdate")}
                                         </span>
                                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                                            {GEAR_CATEGORIES.map((cat) => (
+                                            {gearCategories.map((cat) => (
                                                 <div key={cat.value} className="flex flex-col gap-1">
                                                     <label className="text-[10px] font-semibold text-text-muted flex items-center gap-1">
                                                         <FontAwesomeIcon icon={cat.icon} className={`${cat.color} text-[10px]`} />

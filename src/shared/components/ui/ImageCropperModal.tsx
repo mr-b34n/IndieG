@@ -152,7 +152,7 @@ export const ImageCropperModal: React.FC<ImageCropperModalProps> = ({
                 >
                     <img
                         src={rawImageSrc}
-                        alt="Crop target"
+                        alt={t("common.cropTargetAlt")}
                         onLoad={handleImageLoad}
                         className="max-w-none pointer-events-none select-none absolute"
                         style={{

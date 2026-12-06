@@ -33,4 +33,11 @@ export default defineConfig([
       ],
     },
   },
+  {
+    // TanStack Router file-based routes export `Route` alongside internal route components
+    files: ['src/routes/**/*.{ts,tsx}'],
+    rules: {
+      'react-refresh/only-export-components': 'off',
+    },
+  },
 ])

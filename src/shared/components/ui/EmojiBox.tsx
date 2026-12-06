@@ -1,4 +1,5 @@
-import React, { useRef, useEffect } from 'react';
+import React, { useRef, useEffect, useId } from 'react';
+import { useRegisterOverlay } from '@/shared/utils/overlayManager';
 
 const REACTIONS = [
     { id: 'like', char: '👍', delay: 'delay-[0ms]' },
@@ -17,10 +18,22 @@ interface ReactionPickerProps {
 
 const EmojiBox: React.FC<ReactionPickerProps> = ({ isOpen, onClose, onSelect }) => {
     const pickerRef = useRef<HTMLDivElement>(null);
+    const overlayId = useId();
+
+    useRegisterOverlay({
+        id: `emoji-box-${overlayId}`,
+        isOpen,
+        onClose,
+        priority: 40,
+    });
 
     useEffect(() => {
         const handleClickOutside = (event: MouseEvent) => {
-            if (pickerRef.current && !pickerRef.current.contains(event.target as Node)) {
+            const target = event.target as HTMLElement | null;
+            if (target?.closest('[data-emoji-toggle]')) {
+                return;
+            }
+            if (pickerRef.current && !pickerRef.current.contains(target)) {
                 onClose();
             }
         };

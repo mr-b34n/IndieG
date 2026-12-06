@@ -4,6 +4,11 @@ export const en_settings = {
         headerTitle: "System Settings",
         headerSub: "Account customization & personalization",
         categories: "Settings Categories",
+        saveError: "Failed to save settings. Please try again.",
+        sidebar: {
+            mobileNavAria: "Settings mobile navigation",
+            desktopNavAria: "Settings desktop navigation"
+        },
         tabs: {
             general: "Appearance & Language",
             generalDesc: "Theme, system language",
@@ -27,6 +32,9 @@ export const en_settings = {
             sub: "Customize display theme and interface language",
             appearance: "Appearance",
             appearanceDesc: "Choose color mode tailored to your environment and lighting preferences.",
+            appearanceShortDesc: "Theme preferences",
+            darkShort: "Dark",
+            lightShort: "Light",
             autoMode: "Auto (System)",
             autoModeDesc: "Automatically match your device's light or dark appearance",
             autoModeShortDesc: "Sync with device",
@@ -69,7 +77,10 @@ export const en_settings = {
             remove: "Remove",
             selectLabel: "Select games to pin:",
             selectedCount: "Selected:",
-            saveBtn: "Save Changes"
+            saveBtn: "Save Changes",
+            defaultGameLabel: "Game",
+            saveError: "Failed to save shortcuts. Please try again.",
+            unsavedBadge: "Unsaved"
         },
         privacy: {
             title: "Privacy & Visibility",
@@ -187,14 +198,40 @@ export const en_settings = {
             sessionHistory: "Session History",
             expiredSession: "Expired",
             lastActiveAt: "Last active",
-            revokedAt: "Revoked at"
+            revokedAt: "Revoked at",
+            pendingEmailChangeTitle: "Pending email change verification",
+            pendingEmailChangeDesc: "A verification link has been sent to {email}. Please check your inbox to complete the change.",
+            sendingEmailChange: "Sending verification...",
+            changeEmailBtn: "Send Email Change Verification Link",
+            updateEmailErrorMsg: "Unable to request email change. Please check your password or email address.",
+            cancelEmailChangeSuccess: "Email change request cancelled.",
+            cancelEmailChangeError: "Unable to cancel email change request.",
+            emailNotFound: "Email address not found.",
+            verifyEmailSentMsg: "Verification email sent! Please check your inbox.",
+            sendVerificationFailed: "Unable to send verification email. Please try again later.",
+            verifySuccessMsg: "Your email has been verified successfully!",
+            verifyNotConfirmedYet: "Your account is not verified yet. Please click the verification link in your email first.",
+            verifyCheckFailed: "Unable to check verification status.",
+            ipLabel: "IP",
+            pendingEmailOverwriteHint: "Submitting a new email below will replace this pending request.",
+            pwdSameAsOldError: "New password must be different from your current password!",
+            revokeAllError: "Failed to revoke other sessions. Please try again.",
+            revokeAllSuccess: "All other active sessions have been revoked.",
+            revokeError: "Failed to revoke session. Please try again.",
+            revokeSuccess: "Session revoked.",
+            sameEmailError: "New email must be different from your current email address!",
+            sessionsLoadError: "Unable to load active sessions. Please try again later.",
+            verifyRequiredForPwd: "Please verify your email address before changing your password!"
         },
         blocked: {
             title: "Blocked Users List",
             sub: "Manage blocked users and interactions",
             empty: "You have not blocked any users.",
             reasonLabel: "Reason:",
-            unblock: "Unblock"
+            unblock: "Unblock",
+            defaultUserName: "User",
+            unblockSuccess: "User unblocked.",
+            unblockError: "Failed to unblock user. Please try again."
         },
         feedback: {
             title: "Send Feedback & Feature Ideas",
@@ -214,7 +251,20 @@ export const en_settings = {
             contentPlaceholder: "Describe specific steps to reproduce the bug or details of your idea...",
             charCount: "{{count}} characters",
             submitting: "Submitting...",
-            submitBtn: "Send Feedback to Admin"
+            submitBtn: "Send Feedback to Admin",
+            statusResolved: "Resolved",
+            statusReviewed: "In Review",
+            statusOpen: "Received",
+            historyTitle: "Your Submitted Feedback",
+            typeBadgeBug: "Bug",
+            typeBadgeIdea: "Idea",
+            adminReplyPrefix: "Admin: ",
+            titleTooShort: "Title must be at least 4 characters.",
+            titleTooLong: "Title must be at most 200 characters.",
+            descTooShort: "Description must be at least 10 characters.",
+            descTooLong: "Description must be at most 3,000 characters.",
+            historyLoadError: "Unable to load feedback history right now.",
+            submitError: "Unable to submit feedback right now. Please try again later."
         },
         danger: {
             title: "Danger Zone",
@@ -232,7 +282,9 @@ export const en_settings = {
             deactivateMatchError: "Please type \"DEACTIVATE\" or \"TAM NGUNG\" accurately!",
             deleteMatchError: "Please type \"DELETE ACCOUNT\" or \"XOA TAI KHOAN\" accurately!",
             deactivateSuccessAlert: "Your account has been deactivated successfully.",
-            deleteSuccessAlert: "Your account has been permanently deleted."
+            deleteSuccessAlert: "Your account has been permanently deleted.",
+            deactivateError: "Unable to deactivate account. Please try again.",
+            deleteError: "Unable to delete account. Please try again."
         }
     },
     notification: {
@@ -248,7 +300,41 @@ export const en_settings = {
         empty: "No notifications",
         emptyUnread: "You've seen all new notifications!",
         emptyAll: "New activities will appear here.",
-        clickToView: "Click on a notification to view details"
+        clickToView: "Click on a notification to view details",
+        defaultActor: "Someone",
+        defaultCommunityOwn: "your community",
+        defaultCommunity: "the community",
+        types: {
+            postCommentTitle: "New comment",
+            postCommentMsg: "{actor} commented on your post: \"{snippet}\"",
+            commentReplyTitle: "New reply",
+            commentReplyMsg: "{actor} replied to your comment: \"{snippet}\"",
+            mentionTitle: "Mentioned you",
+            mentionPostMsg: "{actor} mentioned you in a post{snippet}",
+            mentionCommentMsg: "{actor} mentioned you in a comment{snippet}",
+            friendRequestTitle: "Friend request",
+            friendRequestMsg: "{actor} sent you a friend request",
+            friendAcceptTitle: "Friend request accepted",
+            friendAcceptMsg: "{actor} accepted your friend request",
+            guestbookTitle: "New guestbook entry",
+            guestbookMsg: "{actor} signed your guestbook: \"{snippet}\"",
+            communityJoinTitle: "Community join request",
+            communityJoinMsg: "{actor} wants to join {community}",
+            communityRoleTitle: "Role updated",
+            communityRoleMsg: "Your role in {community} changed to {role}",
+            postLikeTitle: "New like",
+            postLikeMsg: "{actor} liked your post",
+            systemTitle: "System announcement",
+            systemDefaultMsg: "You have a new announcement from Ludon"
+        },
+        storeTitles: {
+            comment: "New comment on your post",
+            reply: "New reply to your comment",
+            like: "Your post received a like",
+            community: "Community update",
+            mention: "You were mentioned",
+            default: "New notification"
+        }
     },
     search: {
         placeholder: "Search for games, communities, posts, users, or #hashtags...",

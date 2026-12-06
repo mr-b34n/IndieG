@@ -96,6 +96,7 @@ export const CommunityDrawerModal = ({
                         <button
                             type="button"
                             onClick={handleClose}
+                            aria-label={t('common.close')}
                             className="text-text-faint hover:text-text p-1 cursor-pointer transition-colors"
                         >
                             <X className="w-4 h-4" />
@@ -112,13 +113,14 @@ export const CommunityDrawerModal = ({
                             type="text"
                             value={searchQuery}
                             onChange={(e) => setSearchQuery(e.target.value)}
-                            placeholder={t('community.searchDrawerPlaceholder', { defaultValue: 'Search your joined communities...' })}
+                            placeholder={t('community.searchDrawerPlaceholder')}
                             className="w-full bg-surface-hover/40 border border-divider-secondary focus:border-primary rounded-[6px] pl-9 pr-8 py-2 text-xs text-text placeholder:text-text-faint outline-none transition-colors"
                         />
                         {searchQuery && (
                             <button
                                 type="button"
                                 onClick={() => setSearchQuery("")}
+                                aria-label={t('search.clear')}
                                 className="absolute right-2.5 text-text-faint hover:text-text p-1 cursor-pointer text-xs"
                             >
                                 <X className="w-3.5 h-3.5" />
@@ -199,11 +201,11 @@ export const CommunityDrawerModal = ({
                                                     </span>
                                                     {c.onlineCount ? (
                                                         <span className="text-[10px] text-emerald-400/90 font-medium">
-                                                            {c.onlineCount.toLocaleString()} online
+                                                            {t('feed.onlineCount', { count: c.onlineCount.toLocaleString() })}
                                                         </span>
                                                     ) : c.membersCount ? (
                                                         <span className="text-[10px] text-text-faint">
-                                                            {c.membersCount.toLocaleString()} members
+                                                            {t('feed.membersCount', { count: c.membersCount.toLocaleString() })}
                                                         </span>
                                                     ) : null}
                                                 </div>
@@ -221,12 +223,14 @@ export const CommunityDrawerModal = ({
                     {/* ALL JOINED COMMUNITIES Grid */}
                     <div className="flex flex-col gap-2">
                         <div className="text-[10px] font-black uppercase tracking-wider text-text-faint">
-                            {searchQuery ? `Search Results (${filteredCommunities.length})` : "All Your Communities"}
+                            {searchQuery
+                                ? t('feed.searchResultsCount', { count: filteredCommunities.length })
+                                : t('feed.allYourCommunities')}
                         </div>
 
                         {filteredCommunities.length === 0 ? (
                             <div className="py-8 text-center text-xs text-text-faint">
-                                No matching communities found.
+                                {t('feed.noMatchingCommunities')}
                             </div>
                         ) : (
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -258,11 +262,11 @@ export const CommunityDrawerModal = ({
                                                     </span>
                                                     {c.onlineCount ? (
                                                         <span className="text-[10px] text-emerald-400/90 font-medium">
-                                                            {c.onlineCount.toLocaleString()} online
+                                                            {t('feed.onlineCount', { count: c.onlineCount.toLocaleString() })}
                                                         </span>
                                                     ) : c.membersCount ? (
                                                         <span className="text-[10px] text-text-faint">
-                                                            {c.membersCount.toLocaleString()} members
+                                                            {t('feed.membersCount', { count: c.membersCount.toLocaleString() })}
                                                         </span>
                                                     ) : null}
                                                 </div>

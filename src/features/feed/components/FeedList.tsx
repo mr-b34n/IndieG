@@ -9,17 +9,42 @@ import { getCurrentAuthor, Post, usePostsStore, useFeedNavigationStore, FeedList
 
 import { useCommunitiesStore } from "@/features/community";
 import { CreatePostBox, type CreatePostPayload } from "./CreatePostBox";
-import { type FeedSortOption } from "./FeedSortDropdown";
 import { type PostDataWithSettings } from "../types";
 import { useInfinitePostsQuery, useCreatePostMutation } from "@/shared/api/useQueries";
 import { mapPostDtoToPostData, extractPostList } from "@/shared/api";
+
+function getPostScoreWeight(post: PostData): number {
+    const upvotes = typeof post.upvotes === "number" ? post.upvotes : 0;
+    const downvotes = typeof post.downvotes === "number" ? post.downvotes : 0;
+    const comments = typeof post.commentsCount === "number" ? post.commentsCount : 0;
+    return Math.max(1, upvotes - downvotes + comments * 0.5 + 1);
+}
+
+function weightedShuffleByScore<T extends PostData>(items: T[], seed: number): T[] {
+    if (items.length <= 1) return items;
+    let state = (seed || 1) >>> 0;
+    const nextRand = () => {
+        state = (state + 0x6d2b79f5) | 0;
+        let t = Math.imul(state ^ (state >>> 15), 1 | state);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return Math.max(1e-9, ((t ^ (t >>> 14)) >>> 0) / 4294967296);
+    };
+    return items
+        .map((item) => ({
+            item,
+            key: Math.pow(nextRand(), 1 / getPostScoreWeight(item)),
+        }))
+        .sort((a, b) => b.key - a.key)
+        .map(({ item }) => item);
+}
 
 export const FeedList = () => {
     const { t } = useTranslation();
     const navigate = useNavigate();
     const isLoggedIn = useAuthStore((state) => !!state.user);
-
-    const [sortOrder] = useState<FeedSortOption>("latest");
+    const shuffleSeed = useFeedNavigationStore((state) => state.shuffleSeed);
+    const [initialSeed] = useState(() => Date.now());
+    const activeSeed = shuffleSeed > 0 ? shuffleSeed : initialSeed;
 
     // 1. TanStack Query for Posts with Infinite Pagination
     const {
@@ -30,9 +55,7 @@ export const FeedList = () => {
         isLoading: isPostsLoading,
         isError: isPostsQueryError,
         refetch: refetchPosts,
-    } = useInfinitePostsQuery({
-        sortBy: sortOrder === "popular" ? "trending" : "latest",
-    });
+    } = useInfinitePostsQuery({});
     const createPostMutation = useCreatePostMutation();
 
     const posts = usePostsStore((state) => state.posts);
@@ -45,11 +68,10 @@ export const FeedList = () => {
     const getCommunityById = useCommunitiesStore((state) => state.getCommunityById);
 
     const { joinedCommunities } = useMemo(() => {
-        const joined = communities.filter((c) => c.joined);
+        const joined = communities.filter((c) => c.joined || c.isJoined);
         return { joinedCommunities: joined };
     }, [communities]);
 
-    const [activeCommunityFilter, setActiveCommunityFilter] = useState<string | null>(null);
     const [hiddenAuthors, setHiddenAuthors] = useState<string[]>([]);
     const [deletedIds, setDeletedIds] = useState<Set<string>>(() => new Set());
     const [hasError, setHasError] = useState(false);
@@ -63,12 +85,21 @@ export const FeedList = () => {
         setDeletedIds((prev) => new Set(prev).add(String(id)));
     }, [deletePost]);
 
-    const handleCreatePost = useCallback(async ({ title, content, attachments, privacy, tags, allowComments, pinned, communityId }: CreatePostPayload) => {
+    const handleCreatePost = useCallback(async ({ title, content, attachments, privacy, tags, allowComments, pinned, isSpoiler, isNsfw, communityId }: CreatePostPayload) => {
         setSubmitError(null);
         try {
             const { images, files } = await prepareAttachmentsForSave(attachments);
             const community = communityId ? getCommunityById(communityId) : undefined;
             const currentUser = useAuthStore.getState().user;
+
+            const baseTags = Array.isArray(tags) ? [...tags] : [];
+            const hasSpoilerTag = baseTags.some((tag) => tag.toLowerCase() === "spoiler");
+            const hasNsfwTag = baseTags.some((tag) => tag.toLowerCase() === "nsfw");
+            const finalTags = [
+                ...baseTags,
+                ...(isSpoiler && !hasSpoilerTag ? ["spoiler"] : []),
+                ...(isNsfw && !hasNsfwTag ? ["nsfw"] : []),
+            ];
 
             const newPost: PostDataWithSettings = {
                 id: Date.now(),
@@ -83,12 +114,12 @@ export const FeedList = () => {
                 communityId,
                 communityName: community?.name,
                 gameTag: community?.name ?? "General",
-                timeAgo: t('feed.justNow') || "Vừa xong",
+                timeAgo: t('feed.justNow'),
                 title: title || content.slice(0, 80) + (content.length > 80 ? "..." : ""),
                 content,
                 images: images.length > 0 ? images : undefined,
                 files: files.length > 0 ? files : undefined,
-                tags,
+                tags: finalTags,
                 likes: 0,
                 upvotes: 0,
                 downvotes: 0,
@@ -97,20 +128,29 @@ export const FeedList = () => {
                 privacy,
                 allowComments,
                 pinned,
+                isSpoiler,
+                isNsfw,
             };
 
             // Post via TanStack Mutation to backend if communityId is available
             if (communityId) {
                 try {
-                    await createPostMutation.mutateAsync({
+                    const created = await createPostMutation.mutateAsync({
                         communityId: String(communityId),
                         title: title || undefined,
                         content,
                         images: images.length > 0 ? images : undefined,
-                        tags,
+                        tags: finalTags,
                         pinned,
                         allowComments,
                     });
+                    if (created) {
+                        addPost({
+                            ...mapPostDtoToPostData(created),
+                            communityId: created.communityId ?? communityId,
+                        } as PostDataWithSettings);
+                        return;
+                    }
                 } catch {
                     // Fallback to local optimistic update
                 }
@@ -118,7 +158,7 @@ export const FeedList = () => {
 
             addPost(newPost);
         } catch {
-            setSubmitError(t('feed.postSubmitError', { defaultValue: "Đã có lỗi xảy ra khi đăng bài. Vui lòng thử lại!" }));
+            setSubmitError(t('feed.postSubmitError'));
         }
     }, [addPost, createPostMutation, currentAuthor, getCommunityById, t]);
 
@@ -171,7 +211,7 @@ export const FeedList = () => {
     const displayedPosts = useMemo(() => {
         const seenIds = new Set<string>();
 
-        return mergedPosts.filter((p) => {
+        const filtered = mergedPosts.filter((p) => {
             const idStr = String(p.id);
             if (seenIds.has(idStr) || deletedIds.has(idStr)) return false;
             seenIds.add(idStr);
@@ -179,24 +219,11 @@ export const FeedList = () => {
             const authorName = typeof p.author === "string" ? p.author : (p.author?.name || p.author?.username || "");
             if (hiddenAuthors.includes(authorName)) return false;
 
-            // My own posts always show
-            if (authorName === currentAuthor) return true;
-
-            const postCommId = (p.community?.id || p.communityId)?.toString().toLowerCase();
-            const postCommName = (p.community?.name || p.communityName || p.gameTag)?.toLowerCase();
-
-            // If a specific community filter is selected
-            if (activeCommunityFilter) {
-                const targetComm = communities.find((c) => String(c.id) === activeCommunityFilter);
-                const targetId = activeCommunityFilter.toLowerCase();
-                const targetName = targetComm?.name.toLowerCase();
-
-                return postCommId === targetId || (postCommName && targetName && postCommName.includes(targetName));
-            }
-
             return true;
         });
-    }, [mergedPosts, deletedIds, hiddenAuthors, currentAuthor, activeCommunityFilter, communities]);
+
+        return weightedShuffleByScore(filtered, activeSeed);
+    }, [mergedPosts, deletedIds, hiddenAuthors, activeSeed]);
 
     const registerPostIds = useFeedNavigationStore((state) => state.registerPostIds);
     useEffect(() => {
@@ -223,7 +250,7 @@ export const FeedList = () => {
     }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
 
     return (
-        <div className="w-full flex flex-col gap-4">
+        <div className="w-full max-w-[680px] mx-auto flex flex-col gap-3">
             {/* Submit Error Banner */}
             {submitError && (
                 <div className="w-full flex items-center justify-between gap-3 p-4 bg-rose-500/10 border border-rose-500/30 rounded-2xl text-xs font-semibold text-rose-500 animate-fade-in">
@@ -231,7 +258,12 @@ export const FeedList = () => {
                         <AlertTriangle className="w-4 h-4 shrink-0" />
                         <span>{submitError}</span>
                     </div>
-                    <button onClick={() => setSubmitError(null)} className="hover:opacity-80 p-1 cursor-pointer">
+                    <button
+                        type="button"
+                        onClick={() => setSubmitError(null)}
+                        aria-label={t('common.close', { defaultValue: 'Close' })}
+                        className="hover:opacity-80 p-1 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+                    >
                         <X className="w-4 h-4" />
                     </button>
                 </div>
@@ -251,16 +283,17 @@ export const FeedList = () => {
                 <div className="w-full flex flex-col items-center justify-center gap-3 p-8 bg-surface/90 border border-rose-500/30 rounded-2xl text-center">
                     <AlertTriangle className="w-8 h-8 text-rose-500" />
                     <p className="font-bold text-text text-sm">
-                        {t('feed.feedLoadError', { defaultValue: 'Đã xảy ra lỗi khi tải nguồn cấp bài viết' })}
+                        {t('feed.feedLoadError')}
                     </p>
                     <button
+                        type="button"
                         onClick={() => {
                             setHasError(false);
                             void refetchPosts();
                         }}
                         className="px-4 py-2 rounded-xl bg-primary text-white text-xs font-bold hover:bg-primary-hover transition-all cursor-pointer"
                     >
-                        {t('feed.retry', { defaultValue: 'Thử lại' })}
+                        {t('feed.retry')}
                     </button>
                 </div>
             ) : (isPostsLoading && displayedPosts.length === 0) ? (
@@ -275,7 +308,6 @@ export const FeedList = () => {
                                 {index > 0 && <div className="w-full h-px bg-divider-primary my-1" />}
                                 <Post
                                     post={post}
-                                    isOwner={post.author === currentAuthor}
                                     onDelete={handleDeletePost}
                                     onEdit={handleEditPost}
                                     onUnfollowAuthor={handleUnfollowAuthor}
@@ -289,7 +321,7 @@ export const FeedList = () => {
                         {isFetchingNextPage && (
                             <div className="flex items-center gap-2 px-4 py-2 text-xs font-semibold text-primary animate-pulse">
                                 <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-                                <span>{t('feed.loadingMore', { defaultValue: "Loading more posts..." })}</span>
+                                <span>{t('feed.loadingMore')}</span>
                             </div>
                         )}
                         {!isFetchingNextPage && hasNextPage && (
@@ -298,13 +330,13 @@ export const FeedList = () => {
                                 onClick={() => void fetchNextPage()}
                                 className="px-4 py-1.5 text-xs font-bold text-text-muted hover:text-text bg-surface-hover hover:bg-surface-hover/80 rounded transition-colors cursor-pointer"
                             >
-                                {t('feed.loadMore', { defaultValue: "Tải thêm bài viết" })}
+                                {t('feed.loadMore')}
                             </button>
                         )}
                         {!hasNextPage && !isPostsLoading && displayedPosts.length > 0 && (
                             <div className="flex items-center gap-2 text-xs text-text-faint py-3 font-medium">
                                 <CheckCircle2 className="w-4 h-4 text-primary shrink-0" />
-                                <span>{t('feed.allLoaded', { defaultValue: "You're all caught up ✨" })}</span>
+                                <span>{t('feed.allLoaded')}</span>
                             </div>
                         )}
                     </div>
@@ -320,8 +352,6 @@ export const FeedList = () => {
                         <p className="font-extrabold text-text text-sm">
                             {joinedCommunities.length === 0
                                 ? t('feed.noCommunitiesJoinedTitle', { defaultValue: 'No communities joined yet' })
-                                : activeCommunityFilter
-                                ? t('feed.noPostsInCommunityTitle', { defaultValue: 'No posts in this community yet' })
                                 : t('feed.noPostsInFeedTitle', { defaultValue: 'No recent posts from your communities' })}
                         </p>
                         <p className="text-text-muted text-xs leading-relaxed">
@@ -340,15 +370,6 @@ export const FeedList = () => {
                             <Compass className="w-4 h-4" />
                             <span>{t('feed.exploreCommunities', { defaultValue: 'Explore Communities' })}</span>
                         </button>
-                        {activeCommunityFilter && (
-                            <button
-                                type="button"
-                                onClick={() => setActiveCommunityFilter(null)}
-                                className="px-3 py-1.5 rounded bg-surface-hover hover:bg-surface-hover/80 text-text text-xs font-semibold transition-colors cursor-pointer"
-                            >
-                                {t('feed.viewAll', { defaultValue: 'View All' })}
-                            </button>
-                        )}
                     </div>
                 </div>
             )}

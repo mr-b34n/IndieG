@@ -1,5 +1,4 @@
 import React from "react";
-import { CheckCircle as CheckCircle2, WarningCircle as AlertCircle } from "@phosphor-icons/react";
 import type { UserSessionDto, UserSessionsResponseDto } from "@/shared/api/types";
 import { EmailManagementCard } from "./account/EmailManagementCard";
 import { PasswordManagementCard } from "./account/PasswordManagementCard";
@@ -9,6 +8,7 @@ import { DangerZoneSection, type DangerModalState } from "./account/DangerZoneSe
 interface AccountSettingsTabProps {
     isEmailVerified: boolean;
     emailPendingVerify: boolean;
+    verifyCooldownSeconds: number;
     isSendingVerifyEmail: boolean;
     isCheckingVerify: boolean;
     displayEmail: string;
@@ -35,12 +35,14 @@ interface AccountSettingsTabProps {
     onChangePasswordSubmit: (e: React.FormEvent) => void;
     remoteSessions: UserSessionDto[] | UserSessionsResponseDto | { data?: UserSessionDto[] } | undefined;
     sessionsLoading: boolean;
+    sessionsError?: boolean;
     revokingSessionId: string | null;
     isRevokingAll: boolean;
     onRevokeSession: (sessionId: string) => void;
     onRevokeAllOtherSessions: () => void;
     dangerModal: DangerModalState;
     dangerAlertMsg: string | null;
+    dangerLoading: boolean;
     onOpenDangerModal: (type: "deactivate" | "delete") => void;
     onCloseDangerModal: () => void;
     onConfirmTextChange: (text: string) => void;
@@ -50,6 +52,7 @@ interface AccountSettingsTabProps {
 export function AccountSettingsTab({
     isEmailVerified,
     emailPendingVerify,
+    verifyCooldownSeconds,
     isSendingVerifyEmail,
     isCheckingVerify,
     displayEmail,
@@ -76,12 +79,14 @@ export function AccountSettingsTab({
     onChangePasswordSubmit,
     remoteSessions,
     sessionsLoading,
+    sessionsError = false,
     revokingSessionId,
     isRevokingAll,
     onRevokeSession,
     onRevokeAllOtherSessions,
     dangerModal,
     dangerAlertMsg,
+    dangerLoading,
     onOpenDangerModal,
     onCloseDangerModal,
     onConfirmTextChange,
@@ -89,28 +94,17 @@ export function AccountSettingsTab({
 }: AccountSettingsTabProps) {
     return (
         <div className="space-y-8 animate-tab-enter">
-            {emailSuccessMsg && (
-                <div className="p-4 bg-emerald-500/10 text-emerald-400 rounded-2xl text-xs font-bold flex items-center gap-2.5 animate-fade-in shadow-xs">
-                    <CheckCircle2 className="size-4.5 shrink-0" />
-                    <span>{emailSuccessMsg}</span>
-                </div>
-            )}
-
-            {emailErrorMsg && (
-                <div className="p-4 bg-rose-500/10 text-rose-400 rounded-2xl text-xs font-bold flex items-center gap-2.5 animate-fade-in shadow-xs">
-                    <AlertCircle className="size-4.5 shrink-0" />
-                    <span>{emailErrorMsg}</span>
-                </div>
-            )}
-
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                 <EmailManagementCard
                     isEmailVerified={isEmailVerified}
                     emailPendingVerify={emailPendingVerify}
+                    verifyCooldownSeconds={verifyCooldownSeconds}
                     isSendingVerifyEmail={isSendingVerifyEmail}
                     isCheckingVerify={isCheckingVerify}
                     displayEmail={displayEmail}
                     authLoading={authLoading}
+                    emailSuccessMsg={emailSuccessMsg}
+                    emailErrorMsg={emailErrorMsg}
                     pendingNewEmail={pendingNewEmail}
                     isChangingEmail={isChangingEmail}
                     isCancellingEmailChange={isCancellingEmailChange}
@@ -125,6 +119,7 @@ export function AccountSettingsTab({
                 />
 
                 <PasswordManagementCard
+                    isEmailVerified={isEmailVerified}
                     changePwdState={changePwdState}
                     changePwdLoading={changePwdLoading}
                     changePwdError={changePwdError}
@@ -138,6 +133,7 @@ export function AccountSettingsTab({
                 authUserId={authUserId}
                 remoteSessions={remoteSessions}
                 sessionsLoading={sessionsLoading}
+                sessionsError={sessionsError}
                 revokingSessionId={revokingSessionId}
                 isRevokingAll={isRevokingAll}
                 onRevokeSession={onRevokeSession}
@@ -147,6 +143,7 @@ export function AccountSettingsTab({
             <DangerZoneSection
                 dangerModal={dangerModal}
                 dangerAlertMsg={dangerAlertMsg}
+                dangerLoading={dangerLoading}
                 onOpenDangerModal={onOpenDangerModal}
                 onCloseDangerModal={onCloseDangerModal}
                 onConfirmTextChange={onConfirmTextChange}

@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
     CheckCircle as CheckCircle2,
     WarningCircle as AlertCircle,
@@ -17,10 +17,13 @@ import { cn } from "@/shared/utils/cn";
 export interface EmailManagementCardProps {
     isEmailVerified: boolean;
     emailPendingVerify: boolean;
+    verifyCooldownSeconds: number;
     isSendingVerifyEmail: boolean;
     isCheckingVerify: boolean;
     displayEmail: string;
     authLoading: boolean;
+    emailSuccessMsg: string | null;
+    emailErrorMsg: string | null;
     pendingNewEmail?: string | null;
     isChangingEmail: boolean;
     isCancellingEmailChange: boolean;
@@ -37,10 +40,13 @@ export interface EmailManagementCardProps {
 export function EmailManagementCard({
     isEmailVerified,
     emailPendingVerify,
+    verifyCooldownSeconds,
     isSendingVerifyEmail,
     isCheckingVerify,
     displayEmail,
     authLoading,
+    emailSuccessMsg,
+    emailErrorMsg,
     pendingNewEmail,
     isChangingEmail,
     isCancellingEmailChange,
@@ -56,12 +62,26 @@ export function EmailManagementCard({
     const { t } = useTranslation();
     const [copiedEmail, setCopiedEmail] = useState(false);
     const [showEmailConfirmPwd, setShowEmailConfirmPwd] = useState(false);
+    const [confirmingCancelEmail, setConfirmingCancelEmail] = useState(false);
+    const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-    const handleCopyEmail = () => {
+    useEffect(() => {
+        return () => {
+            if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+        };
+    }, []);
+
+    const handleCopyEmail = async () => {
         if (!displayEmail) return;
-        navigator.clipboard.writeText(displayEmail);
-        setCopiedEmail(true);
-        setTimeout(() => setCopiedEmail(false), 2000);
+        try {
+            if (!navigator?.clipboard?.writeText) return;
+            await navigator.clipboard.writeText(displayEmail);
+            setCopiedEmail(true);
+            if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+            copyTimerRef.current = setTimeout(() => setCopiedEmail(false), 2000);
+        } catch {
+            // Clipboard permission denied or unavailable
+        }
     };
 
     return (
@@ -157,25 +177,33 @@ export function EmailManagementCard({
                                         <span>{t("settings.account.confirmVerifiedBtn", { defaultValue: "Tôi đã xác minh" })}</span>
                                     </Button>
                                     <Button
+                                        type="button"
                                         size="sm"
                                         variant="secondary"
                                         onClick={onSendVerificationEmail}
-                                        disabled={isSendingVerifyEmail}
+                                        disabled={isSendingVerifyEmail || verifyCooldownSeconds > 0}
                                         className="flex-1 bg-surface text-amber-300 hover:text-amber-200"
                                     >
                                         {isSendingVerifyEmail && <Loader2 className="size-3.5 animate-spin" />}
-                                        <span>{t("settings.account.resendVerificationEmail", { defaultValue: "Gửi lại email" })}</span>
+                                        <span>
+                                            {t("settings.account.resendVerificationEmail", { defaultValue: "Gửi lại email" })}
+                                            {verifyCooldownSeconds > 0 ? ` (${verifyCooldownSeconds}s)` : ""}
+                                        </span>
                                     </Button>
                                 </>
                             ) : (
                                 <Button
+                                    type="button"
                                     size="sm"
                                     onClick={onSendVerificationEmail}
-                                    disabled={isSendingVerifyEmail}
+                                    disabled={isSendingVerifyEmail || verifyCooldownSeconds > 0}
                                     className="w-full bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold shadow-xs"
                                 >
                                     {isSendingVerifyEmail && <Loader2 className="size-3.5 animate-spin" />}
-                                    <span>{t("settings.account.sendVerificationEmail", { defaultValue: "Gửi email xác thực" })}</span>
+                                    <span>
+                                        {t("settings.account.sendVerificationEmail", { defaultValue: "Gửi email xác thực" })}
+                                        {verifyCooldownSeconds > 0 ? ` (${verifyCooldownSeconds}s)` : ""}
+                                    </span>
                                 </Button>
                             )}
                         </div>
@@ -189,6 +217,20 @@ export function EmailManagementCard({
                         {t("settings.account.changeEmailTitle", { defaultValue: "Đổi địa chỉ Email" })}
                     </span>
                 </div>
+
+                {emailSuccessMsg && (
+                    <div className="p-3 rounded-xl bg-emerald-500/10 text-emerald-400 text-xs font-bold flex items-center gap-2">
+                        <CheckCircle2 className="size-4 shrink-0" />
+                        <span>{emailSuccessMsg}</span>
+                    </div>
+                )}
+
+                {emailErrorMsg && (
+                    <div className="p-3 rounded-xl bg-rose-500/10 text-rose-400 text-xs font-bold flex items-center gap-2">
+                        <AlertCircle className="size-4 shrink-0" />
+                        <span>{emailErrorMsg}</span>
+                    </div>
+                )}
 
                 {pendingNewEmail && (
                     <div className="p-3 rounded-xl bg-primary/10 border border-primary/25 space-y-2">
@@ -205,19 +247,53 @@ export function EmailManagementCard({
                                 </span>
                             </div>
                             {onCancelEmailChange && (
-                                <Button
-                                    type="button"
-                                    size="xs"
-                                    variant="secondary"
-                                    disabled={isCancellingEmailChange}
-                                    onClick={onCancelEmailChange}
-                                    className="shrink-0 text-[10px] font-bold"
-                                >
-                                    {isCancellingEmailChange && <Loader2 className="size-3 animate-spin" />}
-                                    <span>{t("common.cancel", { defaultValue: "Hủy" })}</span>
-                                </Button>
+                                confirmingCancelEmail ? (
+                                    <div className="flex items-center gap-1 shrink-0">
+                                        <Button
+                                            type="button"
+                                            size="xs"
+                                            variant="secondary"
+                                            disabled={isCancellingEmailChange}
+                                            onClick={() => setConfirmingCancelEmail(false)}
+                                            className="text-[10px] font-semibold"
+                                        >
+                                            {t("common.no", { defaultValue: "Không" })}
+                                        </Button>
+                                        <Button
+                                            type="button"
+                                            size="xs"
+                                            variant="destructive"
+                                            disabled={isCancellingEmailChange}
+                                            onClick={() => {
+                                                setConfirmingCancelEmail(false);
+                                                onCancelEmailChange();
+                                            }}
+                                            className="text-[10px] font-bold"
+                                        >
+                                            {isCancellingEmailChange && <Loader2 className="size-3 animate-spin" />}
+                                            <span>{t("common.confirm", { defaultValue: "Xác nhận" })}</span>
+                                        </Button>
+                                    </div>
+                                ) : (
+                                    <Button
+                                        type="button"
+                                        size="xs"
+                                        variant="secondary"
+                                        disabled={isCancellingEmailChange || isChangingEmail}
+                                        onClick={() => setConfirmingCancelEmail(true)}
+                                        className="shrink-0 text-[10px] font-bold"
+                                    >
+                                        {isCancellingEmailChange && <Loader2 className="size-3 animate-spin" />}
+                                        <span>{t("common.cancel", { defaultValue: "Hủy" })}</span>
+                                    </Button>
+                                )
                             )}
                         </div>
+                        <p className="text-[10px] text-text-muted">
+                            {t("settings.account.pendingEmailOverwriteHint", {
+                                defaultValue: "Gửi email mới bên dưới sẽ thay thế yêu cầu đang chờ này.",
+                            })}
+                        </p>
                     </div>
                 )}
 
@@ -229,6 +305,7 @@ export function EmailManagementCard({
                         <input
                             type="email"
                             required
+                            autoComplete="email"
                             value={newEmail}
                             onChange={(e) => onNewEmailChange(e.target.value)}
                             placeholder={t("settings.account.newEmailPlaceholder", { defaultValue: "example@domain.com" })}
@@ -238,12 +315,13 @@ export function EmailManagementCard({
 
                     <div>
                         <label className="text-[11px] font-semibold text-text-muted block mb-1">
-                            {t("settings.account.confirmWithPasswordLabel", { defaultValue: "Mật khẩu hiện tại để xác nhận" })}
+                            {t("settings.account.confirmCurrentPasswordLabel")}
                         </label>
                         <div className="relative">
                             <input
                                 type={showEmailConfirmPwd ? "text" : "password"}
                                 required
+                                autoComplete="current-password"
                                 value={emailPasswordConfirm}
                                 onChange={(e) => onEmailPasswordConfirmChange(e.target.value)}
                                 placeholder={t("settings.account.currentPasswordPlaceholder", { defaultValue: "Nhập mật khẩu hiện tại..." })}
@@ -252,6 +330,7 @@ export function EmailManagementCard({
                             <button
                                 type="button"
                                 onClick={() => setShowEmailConfirmPwd(!showEmailConfirmPwd)}
+                                aria-label={showEmailConfirmPwd ? "Hide password" : "Show password"}
                                 className="absolute right-3 top-1/2 -translate-y-1/2 text-text-muted hover:text-text cursor-pointer"
                             >
                                 {showEmailConfirmPwd ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
@@ -262,7 +341,7 @@ export function EmailManagementCard({
                     <Button
                         type="submit"
                         size="sm"
-                        disabled={isChangingEmail || !newEmail.trim() || !emailPasswordConfirm}
+                        disabled={isChangingEmail || isCancellingEmailChange || !newEmail.trim() || !emailPasswordConfirm.trim()}
                         className="w-full bg-primary hover:bg-primary-hover text-white font-bold shadow-sm"
                     >
                         {isChangingEmail ? (

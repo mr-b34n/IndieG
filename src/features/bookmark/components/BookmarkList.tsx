@@ -5,7 +5,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useTranslation } from "@/shared/hooks/useTranslate";
 import { useAuthStore } from "@/features/auth";
 
-import { getCurrentAuthor, Post, usePostsStore, useFeedNavigationStore, type PostData } from "@/features/post";
+import { Post, usePostsStore, useFeedNavigationStore, type PostData } from "@/features/post";
 import { useBookmarksStore } from "../store/useBookmarkStore";
 import { Pagination } from "@/shared/components/ui/Pagination";
 import { useBookmarksQuery, useDeleteBookmarkMutation } from "@/shared/api/useQueries";
@@ -28,17 +28,19 @@ export const BookmarkList = ({ showHeader = false }: BookmarkListProps) => {
     const bookmarkedIds = useBookmarksStore((state) => state.bookmarkedIds);
     const removeBookmark = useBookmarksStore((state) => state.removeBookmark);
     const setBookmarkedIds = useBookmarksStore((state) => state.setBookmarkedIds);
-    const currentAuthor = getCurrentAuthor();
 
     // Query bookmarks from backend API
     const { data: bookmarksData, isLoading: isBookmarksLoading } = useBookmarksQuery({ targetType: "post" }, isLoggedIn);
     const deleteBookmarkMutation = useDeleteBookmarkMutation();
+
+    const [hasSyncedBookmarks, setHasSyncedBookmarks] = useState(false);
 
     // Sync store with backend bookmarks data
     useEffect(() => {
         if (bookmarksData && Array.isArray(bookmarksData)) {
             const ids = bookmarksData.map((b) => b.targetId);
             setBookmarkedIds(ids);
+            setHasSyncedBookmarks(true);
         }
     }, [bookmarksData, setBookmarkedIds]);
 
@@ -85,33 +87,24 @@ export const BookmarkList = ({ showHeader = false }: BookmarkListProps) => {
             });
         }
 
-        const activeIds = (bookmarksData && Array.isArray(bookmarksData))
-            ? bookmarksData.map((b) => String(b.targetId))
-            : bookmarkedIds.map((id) => String(id));
+        const liveBookmarkedSet = new Set(bookmarkedIds.map((id) => String(id)));
+        const activeIds =
+            bookmarksData && Array.isArray(bookmarksData)
+                ? bookmarksData
+                      .map((b) => String(b.targetId))
+                      .filter((id) => !hasSyncedBookmarks || liveBookmarkedSet.has(id))
+                : bookmarkedIds.map((id) => String(id));
 
         return activeIds
-            .map((id) => {
-                const found = postMap.get(id);
-                if (found) return found;
-                return {
-                    id,
-                    title: t("bookmark.fallbackTitle", { defaultValue: "Bài viết đã lưu" }),
-                    content: t("bookmark.fallbackContent", { defaultValue: "Nội dung bài viết đang được đồng bộ..." }),
-                    author: t("bookmark.fallbackAuthor", { defaultValue: "Người dùng" }),
-                    authorAvatar: "",
-                    likes: 0,
-                    comments: 0,
-                    timeAgo: t("bookmark.fallbackTime", { defaultValue: "Đã lưu" }),
-                    privacy: "public" as const,
-                } as PostData;
-            })
-            .filter(Boolean);
-    }, [bookmarksData, bookmarkedIds, posts, t]);
+            .map((id) => postMap.get(id))
+            .filter((item): item is PostData => Boolean(item));
+    }, [bookmarksData, bookmarkedIds, hasSyncedBookmarks, posts]);
 
     const totalPages = Math.ceil(bookmarkedPosts.length / ITEMS_PER_PAGE);
+    const safeCurrentPage = totalPages > 0 ? Math.min(currentPage, totalPages) : 1;
     const paginatedPosts = bookmarkedPosts.slice(
-        (currentPage - 1) * ITEMS_PER_PAGE,
-        currentPage * ITEMS_PER_PAGE
+        (safeCurrentPage - 1) * ITEMS_PER_PAGE,
+        safeCurrentPage * ITEMS_PER_PAGE
     );
 
     const registerPostIds = useFeedNavigationStore((state) => state.registerPostIds);
@@ -173,7 +166,6 @@ export const BookmarkList = ({ showHeader = false }: BookmarkListProps) => {
                                 {index > 0 && <div className="w-full h-px bg-divider-primary my-1" />}
                                 <Post
                                     post={post}
-                                    isOwner={post.author === currentAuthor}
                                     onDelete={(id) => {
                                         deletePost(id);
                                         handleRemoveBookmark(id);
@@ -187,7 +179,7 @@ export const BookmarkList = ({ showHeader = false }: BookmarkListProps) => {
 
                     {totalPages > 1 && (
                         <Pagination
-                            currentPage={currentPage}
+                            currentPage={safeCurrentPage}
                             totalPages={totalPages}
                             onPageChange={setCurrentPage}
                             totalItems={bookmarkedPosts.length}

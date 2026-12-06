@@ -146,21 +146,29 @@ export interface GetGamePatchNotesParams {
 // -------------------------------------------------------------
 // Library Games DTOs
 // -------------------------------------------------------------
+export interface LibraryGameRefDto {
+    appid?: number | string;
+    slug?: string | null;
+    name?: string;
+    communityId?: string | null;
+}
+
 export interface LibraryGameDto {
     id: string;
     userId: string;
-    gameAppid?: string;
+    gameAppid?: string | null;
     name: string;
-    logo?: string;
+    logo?: string | null;
     hours?: number;
     achievements?: number;
     totalAchievements?: number;
-    lastPlayed?: string;
-    keyStat?: string;
-    rank?: string;
-    mvpCount?: string;
-    kdRatio?: string;
-    tagColor?: string;
+    lastPlayed?: string | null;
+    keyStat?: string | null;
+    rank?: string | null;
+    mvpCount?: string | null;
+    kdRatio?: string | null;
+    tagColor?: string | null;
+    game?: LibraryGameRefDto | null;
     createdAt?: string;
     updatedAt?: string;
 }
@@ -180,4 +188,18 @@ export interface CreateLibraryGameDto {
     tagColor?: string;
 }
 
-export type UpdateLibraryGameDto = Partial<CreateLibraryGameDto>;
+export type UpdateLibraryGameDto = Partial<
+    Omit<
+        CreateLibraryGameDto,
+        "gameAppid" | "logo" | "lastPlayed" | "keyStat" | "rank" | "mvpCount" | "kdRatio" | "tagColor"
+    >
+> & {
+    gameAppid?: string | null;
+    logo?: string | null;
+    lastPlayed?: string | null;
+    keyStat?: string | null;
+    rank?: string | null;
+    mvpCount?: string | null;
+    kdRatio?: string | null;
+    tagColor?: string | null;
+};

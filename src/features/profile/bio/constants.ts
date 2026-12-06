@@ -12,24 +12,25 @@ export const BIO_FONTS: { value: BioFont; label: string; preview: string; classN
     { value: "fantasy", label: "Fantasy", preview: "Aa RPG", className: "font-bio-fantasy" },
 ];
 
-export const BIO_COLORS: { value: BioColor; label: string; textClass: string; bgClass: string; borderClass: string }[] = [
-    { value: "default", label: "Default", textClass: "text-[#F0F1F2]", bgClass: "bg-[#F0F1F2]", borderClass: "border-[#F0F1F2]" },
-    { value: "muted", label: "Muted", textClass: "text-[#8A8F98]", bgClass: "bg-[#8A8F98]", borderClass: "border-[#8A8F98]" },
-    { value: "accent", label: "Accent", textClass: "text-[#1688E8]", bgClass: "bg-[#1688E8]", borderClass: "border-[#1688E8]" },
-    { value: "highlight", label: "Highlight", textClass: "text-[#E5A93D]", bgClass: "bg-[#E5A93D]", borderClass: "border-[#E5A93D]" },
+export const BIO_COLORS: { value: BioColor; label: string; labelKey: string; textClass: string; bgClass: string; borderClass: string }[] = [
+    { value: "default", label: "Default", labelKey: "profile.bio.colorDefault", textClass: "text-bio-default", bgClass: "bg-text", borderClass: "border-text" },
+    { value: "muted", label: "Muted", labelKey: "profile.bio.colorMuted", textClass: "text-bio-muted", bgClass: "bg-text-muted", borderClass: "border-text-muted" },
+    { value: "accent", label: "Accent", labelKey: "profile.bio.colorAccent", textClass: "text-bio-accent", bgClass: "bg-primary", borderClass: "border-primary" },
+    { value: "highlight", label: "Highlight", labelKey: "profile.bio.colorHighlight", textClass: "text-bio-highlight", bgClass: "bg-gold-500", borderClass: "border-gold-500" },
 ];
 
-export const BIO_ALIGNMENTS: { value: BioAlign; label: string; icon: typeof faAlignLeft; alignClass: string }[] = [
-    { value: "left", label: "Trái", icon: faAlignLeft, alignClass: "text-left" },
-    { value: "center", label: "Giữa", icon: faAlignCenter, alignClass: "text-center" },
-    { value: "right", label: "Phải", icon: faAlignRight, alignClass: "text-right" },
+export const BIO_ALIGNMENTS: { value: BioAlign; label: string; labelKey: string; icon: typeof faAlignLeft; alignClass: string }[] = [
+    { value: "left", label: "Left", labelKey: "profile.bio.alignLeft", icon: faAlignLeft, alignClass: "text-left" },
+    { value: "center", label: "Center", labelKey: "profile.bio.alignCenter", icon: faAlignCenter, alignClass: "text-center" },
+    { value: "right", label: "Right", labelKey: "profile.bio.alignRight", icon: faAlignRight, alignClass: "text-right" },
 ];
 
 export const BIO_PRESETS: BioPreset[] = [
     {
         id: "clean",
         name: "Clean",
-        description: "Phong cách chuẩn mực, hiện đại và tinh tế",
+        description: "Classic, modern, and clean style",
+        descriptionKey: "profile.bio.presetCleanDesc",
         badge: "Clean",
         document: {
             version: 1,
@@ -82,7 +83,8 @@ export const BIO_PRESETS: BioPreset[] = [
     {
         id: "minimal",
         name: "Minimal",
-        description: "Tối giản, nhẹ nhàng và ngắn gọn",
+        description: "Minimalist, light, and concise",
+        descriptionKey: "profile.bio.presetMinimalDesc",
         badge: "Minimal",
         document: {
             version: 1,
@@ -121,7 +123,8 @@ export const BIO_PRESETS: BioPreset[] = [
     {
         id: "rpg",
         name: "RPG",
-        description: "Hồ sơ nhân vật phiêu lưu giả tưởng",
+        description: "Fantasy adventurer character sheet",
+        descriptionKey: "profile.bio.presetRpgDesc",
         badge: "RPG",
         document: {
             version: 1,
@@ -164,7 +167,8 @@ export const BIO_PRESETS: BioPreset[] = [
     {
         id: "terminal",
         name: "Terminal",
-        description: "Giao diện dòng lệnh hacker chuyên nghiệp",
+        description: "Pro hacker command-line aesthetic",
+        descriptionKey: "profile.bio.presetTerminalDesc",
         badge: "CLI",
         document: {
             version: 1,
@@ -206,7 +210,8 @@ export const BIO_PRESETS: BioPreset[] = [
     {
         id: "cyber",
         name: "Cyber",
-        description: "Phong cách Cyberpunk neon tương lai",
+        description: "Futuristic neon Cyberpunk style",
+        descriptionKey: "profile.bio.presetCyberDesc",
         badge: "2077",
         document: {
             version: 1,
@@ -247,7 +252,8 @@ export const BIO_PRESETS: BioPreset[] = [
     {
         id: "gothic",
         name: "Gothic",
-        description: "Không khí u tối, bi tráng của Dark Fantasy",
+        description: "Dark Fantasy gothic atmosphere",
+        descriptionKey: "profile.bio.presetGothicDesc",
         badge: "Souls",
         document: {
             version: 1,

@@ -1,12 +1,15 @@
-import { useState, useEffect, useRef, useTransition, useCallback } from "react";
+import { useState, useEffect, useRef, useTransition, useCallback, useMemo } from "react";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useTranslation } from "@/shared/hooks/useTranslate";
 import { useHotkeys } from "@/shared/hooks/useHotkeys";
+import { overlayManager } from "@/shared/utils/overlayManager";
+import { toast } from "@/shared/store/useToastStore";
 import { usePostsStore } from "@/features/post";
 import { useCommunitiesStore } from "@/features/community";
 import { useGameStore } from "@/features/game";
 import { useAuthStore } from "@/features/auth";
-import { fetchSearchResults } from "../api/searchApi";
+import { extractFriendEntry, extractFriendRequest } from "@/features/profile/utils";
+import { clearSearchCache, fetchSearchResults } from "../api/searchApi";
 import {
     type SearchTabCategory,
     type SearchResponse,
@@ -14,17 +17,57 @@ import {
     normalizeTabCategory,
 } from "../types";
 import {
+    useFriendsQuery,
+    useOutgoingFriendRequestsQuery,
     useSendFriendRequestMutation,
     useCancelFriendRequestMutation,
     useUnfriendMutation,
 } from "@/shared/api/useQueries";
 import { Pagination } from "@/shared/components/ui/Pagination";
+import { TabBar } from "@/shared/components/ui/TabBar";
 import { SearchGamesSection } from "./results/SearchGamesSection";
 import { SearchCommunitiesSection } from "./results/SearchCommunitiesSection";
 import { SearchUsersSection } from "./results/SearchUsersSection";
 import { SearchPostsSection } from "./results/SearchPostsSection";
 
-const PAGE_SIZE = 10;
+const DEFAULT_PAGE_SIZE = 10;
+const EMPTY_COUNTS = {
+    totalPosts: 0,
+    totalUsers: 0,
+    totalCommunities: 0,
+    totalGames: 0,
+};
+
+function createEmptySearchResponse(query: string, type: SearchTabCategory, page: number, size: number): SearchResponse {
+    return {
+        success: true,
+        query,
+        type,
+        pagination: {
+            page,
+            size,
+            total: 0,
+            totalPages: 0,
+            hasMore: false,
+        },
+        data: {
+            posts: [],
+            users: [],
+            communities: [],
+            games: [],
+        },
+        meta: { ...EMPTY_COUNTS },
+    };
+}
+
+function scrollResultsToTop() {
+    const scrollContainer = document.querySelector("[data-scroll-container]") as HTMLElement | null;
+    if (scrollContainer) {
+        scrollContainer.scrollTo({ top: 0, behavior: "smooth" });
+        return;
+    }
+    window.scrollTo({ top: 0, behavior: "smooth" });
+}
 
 export const SearchResultsPage = () => {
     const { t } = useTranslation();
@@ -39,121 +82,123 @@ export const SearchResultsPage = () => {
         tab?: SearchTabCategory;
         type?: SearchTabCategory;
         page?: number;
+        size?: number;
     };
 
     const initialQuery = searchParams.q || "";
+    const cleanQuery = initialQuery.trim();
     const activeTab = normalizeTabCategory(searchParams.type || searchParams.tab || "all");
-    const currentPage = Number(searchParams.page) || 1;
+    const currentPage = Math.max(1, Number(searchParams.page) || 1);
+    const pageSize = Math.min(50, Math.max(1, Number(searchParams.size) || DEFAULT_PAGE_SIZE));
 
     const [, startTransition] = useTransition();
 
-    // Data stores for client fallback context (atomic selectors)
+    // Data stores for client fallback context & live UI state
     const posts = usePostsStore((state) => state.posts);
+    const storeCommunities = useCommunitiesStore((state) => state.communities);
+    const joinedCommunityIds = useCommunitiesStore((state) => state.joinedCommunityIds);
     const toggleJoinCommunity = useCommunitiesStore((state) => state.toggleJoinCommunity);
     const followedSlugs = useGameStore((state) => state.followedSlugs);
     const toggleFollowGame = useGameStore((state) => state.toggleFollowGame);
+    const currentUser = useAuthStore((state) => state.user);
+    const isLoggedIn = Boolean(currentUser);
     const requireVerifiedEmail = useAuthStore((state) => state.requireVerifiedEmail);
 
-    // Local state for friends management in user search results
-    const [usersList, setUsersList] = useState<SearchUser[]>([]);
+    const { data: rawMyFriends = [] } = useFriendsQuery(isLoggedIn);
+    const { data: rawOutgoingRequests = [] } = useOutgoingFriendRequestsQuery(isLoggedIn);
+
+    const [localFriendOverrides, setLocalFriendOverrides] = useState<
+        Record<string, { isFriend: boolean; isPending: boolean; friendshipId?: string; outgoingRequestId?: string }>
+    >({});
+    const [pendingFriendUserIds, setPendingFriendUserIds] = useState<Set<string>>(() => new Set());
+    const [retryNonce, setRetryNonce] = useState(0);
+    const forceRefreshRef = useRef(false);
 
     // Keep client context in ref to avoid re-triggering search effect on background store changes
-    const clientContextRef = useRef({ posts, communities: [], users: usersList });
+    const clientContextRef = useRef({ posts, communities: storeCommunities, users: [] as SearchUser[] });
     useEffect(() => {
-        clientContextRef.current = { posts, communities: [], users: usersList };
-    }, [posts, usersList]);
+        clientContextRef.current = { posts, communities: storeCommunities, users: [] };
+    }, [posts, storeCommunities]);
 
     // Response state from API
-    const [searchData, setSearchData] = useState<SearchResponse>({
-        success: true,
-        query: initialQuery,
-        type: activeTab,
-        pagination: {
-            page: currentPage,
-            size: PAGE_SIZE,
-            total: 0,
-            totalPages: 0,
-            hasMore: false,
-        },
-        data: {
-            posts: [],
-            users: [],
-            communities: [],
-            games: [],
-        },
-        meta: {
-            totalPosts: 0,
-            totalUsers: 0,
-            totalCommunities: 0,
-            totalGames: 0,
-        },
-    });
+    const [searchData, setSearchData] = useState<SearchResponse>(() =>
+        createEmptySearchResponse(initialQuery, activeTab, currentPage, pageSize)
+    );
 
     // Persistent category counts across tab switches for current query
-    const [categoryCounts, setCategoryCounts] = useState({
-        totalPosts: 0,
-        totalUsers: 0,
-        totalCommunities: 0,
-        totalGames: 0,
-    });
-    const lastQueryForCountsRef = useRef(initialQuery.trim());
+    const [categoryCounts, setCategoryCounts] = useState(EMPTY_COUNTS);
+    const lastQueryForCountsRef = useRef(cleanQuery);
 
     const [isLoading, setIsLoading] = useState(false);
 
     // Fetch search results from /api/search
     useEffect(() => {
-        const cleanQuery = initialQuery.trim();
         let isMounted = true;
 
-        if (!cleanQuery) {
+        if (!cleanQuery || cleanQuery.length < 2) {
             Promise.resolve().then(() => {
-                if (isMounted) setIsLoading(false);
+                if (!isMounted) return;
+                lastQueryForCountsRef.current = cleanQuery;
+                setSearchData(createEmptySearchResponse(cleanQuery, activeTab, currentPage, pageSize));
+                setCategoryCounts(EMPTY_COUNTS);
+                setIsLoading(false);
             });
             return () => {
                 isMounted = false;
             };
         }
 
+        const shouldForceRefresh = forceRefreshRef.current;
+        forceRefreshRef.current = false;
+
         Promise.resolve().then(() => {
             if (isMounted) setIsLoading(true);
         });
 
-        fetchSearchResults(cleanQuery, activeTab, currentPage, PAGE_SIZE, clientContextRef.current)
+        fetchSearchResults(
+            cleanQuery,
+            activeTab,
+            currentPage,
+            pageSize,
+            clientContextRef.current,
+            shouldForceRefresh ? { forceRefresh: true } : undefined
+        )
             .then((res) => {
-                if (isMounted) {
-                    setSearchData(res);
-                    setIsLoading(false);
+                if (!isMounted) return;
+                setSearchData(res);
+                setIsLoading(false);
 
-                    setCategoryCounts((prev) => {
-                        if (cleanQuery !== lastQueryForCountsRef.current) {
-                            lastQueryForCountsRef.current = cleanQuery;
-                            return {
-                                totalGames: res.meta.totalGames,
-                                totalCommunities: res.meta.totalCommunities,
-                                totalUsers: res.meta.totalUsers,
-                                totalPosts: res.meta.totalPosts,
-                            };
-                        }
+                if (!res.success) return;
+
+                setCategoryCounts((prev) => {
+                    if (cleanQuery !== lastQueryForCountsRef.current) {
+                        lastQueryForCountsRef.current = cleanQuery;
                         return {
-                            totalGames:
-                                activeTab === "all" || activeTab === "games"
-                                    ? res.meta.totalGames
-                                    : prev.totalGames || res.meta.totalGames,
-                            totalCommunities:
-                                activeTab === "all" || activeTab === "communities"
-                                    ? res.meta.totalCommunities
-                                    : prev.totalCommunities || res.meta.totalCommunities,
-                            totalUsers:
-                                activeTab === "all" || activeTab === "users"
-                                    ? res.meta.totalUsers
-                                    : prev.totalUsers || res.meta.totalUsers,
-                            totalPosts:
-                                activeTab === "all" || activeTab === "posts"
-                                    ? res.meta.totalPosts
-                                    : prev.totalPosts || res.meta.totalPosts,
+                            totalGames: res.meta.totalGames,
+                            totalCommunities: res.meta.totalCommunities,
+                            totalUsers: res.meta.totalUsers,
+                            totalPosts: res.meta.totalPosts,
                         };
-                    });
-                }
+                    }
+                    return {
+                        totalGames:
+                            activeTab === "all" || activeTab === "games"
+                                ? res.meta.totalGames
+                                : prev.totalGames || res.meta.totalGames,
+                        totalCommunities:
+                            activeTab === "all" || activeTab === "communities"
+                                ? res.meta.totalCommunities
+                                : prev.totalCommunities || res.meta.totalCommunities,
+                        totalUsers:
+                            activeTab === "all" || activeTab === "users"
+                                ? res.meta.totalUsers
+                                : prev.totalUsers || res.meta.totalUsers,
+                        totalPosts:
+                            activeTab === "all" || activeTab === "posts"
+                                ? res.meta.totalPosts
+                                : prev.totalPosts || res.meta.totalPosts,
+                    };
+                });
             })
             .catch(() => {
                 if (isMounted) {
@@ -164,125 +209,242 @@ export const SearchResultsPage = () => {
         return () => {
             isMounted = false;
         };
-    }, [initialQuery, activeTab, currentPage]);
+    }, [cleanQuery, activeTab, currentPage, pageSize, retryNonce]);
 
     const handleTabChange = useCallback(
         (type: SearchTabCategory) => {
+            if (!cleanQuery) return;
             const normalized = normalizeTabCategory(type);
             startTransition(() => {
                 navigate({
                     to: "/search",
-                    search: { q: initialQuery, tab: normalized, type: normalized, page: 1, size: 10 },
+                    search: { q: cleanQuery, tab: normalized, type: normalized, page: 1, size: pageSize },
                 });
             });
         },
-        [initialQuery, navigate]
+        [cleanQuery, pageSize, navigate]
     );
 
-    // Quick tab switching: 1 - 5
-    useHotkeys(["1"], () => handleTabChange("all"));
-    useHotkeys(["2"], () => handleTabChange("games"));
-    useHotkeys(["3"], () => handleTabChange("communities"));
-    useHotkeys(["4"], () => handleTabChange("users"));
-    useHotkeys(["5"], () => handleTabChange("posts"));
+    const handleHotkeyTabChange = useCallback(
+        (type: SearchTabCategory) => {
+            if (!cleanQuery || overlayManager.getTopOverlay()) return;
+            handleTabChange(type);
+        },
+        [cleanQuery, handleTabChange]
+    );
+
+    // Quick tab switching: 1 - 5 (disabled when modals/overlays are open)
+    useHotkeys(["1"], () => handleHotkeyTabChange("all"));
+    useHotkeys(["2"], () => handleHotkeyTabChange("games"));
+    useHotkeys(["3"], () => handleHotkeyTabChange("communities"));
+    useHotkeys(["4"], () => handleHotkeyTabChange("users"));
+    useHotkeys(["5"], () => handleHotkeyTabChange("posts"));
 
     const handlePageChange = (newPage: number) => {
-        if (newPage < 1 || newPage > searchData.pagination.totalPages) return;
+        if (newPage === currentPage || newPage < 1 || newPage > searchData.pagination.totalPages) return;
         startTransition(() => {
             navigate({
                 to: "/search",
-                search: { q: initialQuery, tab: activeTab, type: activeTab, page: newPage, size: 10 },
+                search: { q: cleanQuery, tab: activeTab, type: activeTab, page: newPage, size: pageSize },
             });
         });
-        window.scrollTo({ top: 0, behavior: "smooth" });
+        scrollResultsToTop();
     };
 
-    const toggleFriendStatus = (targetUser: SearchUser) => {
+    // Derive live community joined state from Zustand store
+    const joinedCommunitySet = useMemo(
+        () => new Set(joinedCommunityIds.map((id) => String(id).toLowerCase())),
+        [joinedCommunityIds]
+    );
+    const storeCommunitiesMap = useMemo(() => {
+        const map = new Map<string, boolean>();
+        storeCommunities.forEach((c) => {
+            map.set(String(c.id).toLowerCase(), Boolean(c.joined));
+        });
+        return map;
+    }, [storeCommunities]);
+
+    const resCommunities = useMemo(
+        () =>
+            searchData.data.communities.map((comm) => {
+                const idLower = String(comm.id).toLowerCase();
+                const slugLower = comm.slug ? comm.slug.toLowerCase() : "";
+                const inStore = storeCommunitiesMap.get(idLower);
+                const isJoined =
+                    inStore !== undefined
+                        ? inStore
+                        : joinedCommunitySet.has(idLower) ||
+                          (slugLower ? joinedCommunitySet.has(slugLower) : false) ||
+                          (!isLoggedIn && Boolean(comm.joined));
+                return isJoined === comm.joined ? comm : { ...comm, joined: isJoined };
+            }),
+        [searchData.data.communities, storeCommunitiesMap, joinedCommunitySet, isLoggedIn]
+    );
+
+    // Derive live friendship & outgoing request status for users
+    const friendByUserIdMap = useMemo(() => {
+        const map = new Map<string, string>();
+        if (!Array.isArray(rawMyFriends)) return map;
+        rawMyFriends.forEach((item) => {
+            const entry = extractFriendEntry(item, currentUser?.id);
+            if (entry) {
+                const uid = entry.userId || entry.id;
+                const fid = entry.friendshipId || entry.id;
+                if (uid && fid) map.set(uid, fid);
+            }
+        });
+        return map;
+    }, [rawMyFriends, currentUser?.id]);
+
+    const outgoingByUserIdMap = useMemo(() => {
+        const map = new Map<string, string>();
+        const rawList = Array.isArray(rawOutgoingRequests)
+            ? rawOutgoingRequests
+            : rawOutgoingRequests && typeof rawOutgoingRequests === "object"
+              ? (rawOutgoingRequests as { items?: unknown[]; data?: unknown[]; requests?: unknown[] }).items ||
+                (rawOutgoingRequests as { items?: unknown[]; data?: unknown[]; requests?: unknown[] }).data ||
+                (rawOutgoingRequests as { items?: unknown[]; data?: unknown[]; requests?: unknown[] }).requests ||
+                []
+              : [];
+        rawList.forEach((item) => {
+            const req = extractFriendRequest(item);
+            if (req?.userId && req.id) {
+                map.set(req.userId, req.id);
+            }
+        });
+        return map;
+    }, [rawOutgoingRequests]);
+
+    const resUsers = useMemo(
+        () =>
+            searchData.data.users.map((user) => {
+                const override = localFriendOverrides[user.id];
+                if (override) {
+                    return {
+                        ...user,
+                        isFriend: override.isFriend,
+                        isPending: override.isPending,
+                        friendshipId: override.friendshipId,
+                    };
+                }
+                const friendshipId = friendByUserIdMap.get(user.id) || user.friendshipId;
+                const outgoingId = outgoingByUserIdMap.get(user.id);
+                const isFriend = Boolean(friendshipId || user.isFriend);
+                const isPending = !isFriend && Boolean(outgoingId || user.isPending);
+                return {
+                    ...user,
+                    isFriend,
+                    isPending,
+                    friendshipId,
+                };
+            }),
+        [searchData.data.users, localFriendOverrides, friendByUserIdMap, outgoingByUserIdMap]
+    );
+
+    const toggleFriendStatus = async (targetUser: SearchUser) => {
+        if (!requireVerifiedEmail(t("search.addFriend"))) return;
+        if (currentUser?.id && targetUser.id === currentUser.id) return;
+        if (pendingFriendUserIds.has(targetUser.id)) return;
+
+        const override = localFriendOverrides[targetUser.id];
         const isFriend = Boolean(targetUser.isFriend);
         const isPending = Boolean(targetUser.isPending);
+        const friendshipId = override?.friendshipId || friendByUserIdMap.get(targetUser.id) || targetUser.friendshipId;
+        const outgoingRequestId = override?.outgoingRequestId || outgoingByUserIdMap.get(targetUser.id);
 
-        const nextIsFriend = false;
-        let nextIsPending = false;
+        setPendingFriendUserIds((prev) => new Set(prev).add(targetUser.id));
 
-        if (isFriend) {
-            unfriendMutation.mutate(targetUser.id);
-        } else if (isPending) {
-            cancelFriendRequestMutation.mutate(targetUser.id);
-        } else {
-            nextIsPending = true;
-            sendFriendRequestMutation.mutate({ addresseeId: targetUser.id });
+        try {
+            if (isFriend) {
+                if (!friendshipId) {
+                    throw new Error(t("common.error"));
+                }
+                setLocalFriendOverrides((prev) => ({
+                    ...prev,
+                    [targetUser.id]: { isFriend: false, isPending: false },
+                }));
+                await unfriendMutation.mutateAsync(friendshipId);
+            } else if (isPending) {
+                if (!outgoingRequestId) {
+                    throw new Error(t("common.error"));
+                }
+                setLocalFriendOverrides((prev) => ({
+                    ...prev,
+                    [targetUser.id]: { isFriend: false, isPending: false },
+                }));
+                await cancelFriendRequestMutation.mutateAsync(outgoingRequestId);
+            } else {
+                setLocalFriendOverrides((prev) => ({
+                    ...prev,
+                    [targetUser.id]: { isFriend: false, isPending: true },
+                }));
+                const created = await sendFriendRequestMutation.mutateAsync({ addresseeId: targetUser.id });
+                setLocalFriendOverrides((prev) => ({
+                    ...prev,
+                    [targetUser.id]: {
+                        isFriend: false,
+                        isPending: true,
+                        outgoingRequestId: created?.id,
+                    },
+                }));
+            }
+            clearSearchCache();
+        } catch (err) {
+            setLocalFriendOverrides((prev) => {
+                const next = { ...prev };
+                delete next[targetUser.id];
+                return next;
+            });
+            const message = err instanceof Error && err.message ? err.message : t("common.error");
+            toast.error(message);
+        } finally {
+            setPendingFriendUserIds((prev) => {
+                const next = new Set(prev);
+                next.delete(targetUser.id);
+                return next;
+            });
         }
-
-        setSearchData((prev) => ({
-            ...prev,
-            data: {
-                ...prev.data,
-                users: prev.data.users.map((u) =>
-                    u.id === targetUser.id ? { ...u, isFriend: nextIsFriend, isPending: nextIsPending } : u
-                ),
-            },
-        }));
-
-        setUsersList((prev) =>
-            prev.map((u) => (u.id === targetUser.id ? { ...u, isFriend: nextIsFriend, isPending: nextIsPending } : u))
-        );
     };
-
-    const totalAllCount =
-        categoryCounts.totalGames +
-        categoryCounts.totalCommunities +
-        categoryCounts.totalUsers +
-        categoryCounts.totalPosts;
 
     const tabsList: {
         key: SearchTabCategory;
         label: string;
-        count: number;
     }[] = [
-        { key: "all", label: t("search.tabAll", { defaultValue: "Tất cả" }), count: totalAllCount || searchData.pagination.total },
-        { key: "games", label: t("search.tabGames", { defaultValue: "Game" }), count: categoryCounts.totalGames },
-        { key: "communities", label: t("search.tabCommunities", { defaultValue: "Cộng đồng" }), count: categoryCounts.totalCommunities },
-        { key: "users", label: t("search.tabUsers", { defaultValue: "Người dùng" }), count: categoryCounts.totalUsers },
-        { key: "posts", label: t("search.tabPosts", { defaultValue: "Bài viết" }), count: categoryCounts.totalPosts },
+        { key: "all", label: t("search.tabAll") },
+        { key: "games", label: t("search.tabGames") },
+        { key: "communities", label: t("search.tabCommunities") },
+        { key: "users", label: t("search.tabUsers") },
+        { key: "posts", label: t("search.tabPosts") },
     ];
 
-    const { posts: resPosts, users: resUsers, communities: resCommunities, games: resGames } = searchData.data;
+    const { posts: resPosts, games: resGames } = searchData.data;
+    const hasVisibleItems =
+        resGames.length > 0 || resCommunities.length > 0 || resUsers.length > 0 || resPosts.length > 0;
 
     return (
         <div className="flex flex-col gap-6 w-full max-w-5xl mx-auto py-4 sm:py-6 px-3 sm:px-6">
-            {/* Segmented Category Filter Tabs - Pure typography, no icon clutter, no border lines */}
-            <div className="flex items-center overflow-x-auto scrollbar-none py-0.5">
-                <div className="inline-flex items-center p-1 bg-surface-inner/80 rounded-xl gap-1 shrink-0">
-                    {tabsList.map((tab) => {
-                        const isActive = activeTab === tab.key;
-                        return (
-                            <button
-                                key={tab.key}
-                                type="button"
-                                onClick={() => handleTabChange(tab.key)}
-                                className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-medium transition-colors shrink-0 cursor-pointer ${
-                                    isActive
-                                        ? "bg-surface text-text font-semibold shadow-xs"
-                                        : "text-text-muted hover:text-text hover:bg-surface/50"
-                                }`}
-                            >
-                                <span>{tab.label}</span>
-                                {tab.count > 0 && (
-                                    <span className={`text-[11px] font-mono ${isActive ? "text-text" : "text-text-faint"}`}>
-                                        {tab.count}
-                                    </span>
-                                )}
-                            </button>
-                        );
-                    })}
+            {/* Segmented Category Filter Tabs - Only shown when there is a valid search query */}
+            {cleanQuery.length >= 2 && (
+                <div className="flex items-center">
+                    <TabBar<SearchTabCategory>
+                        items={tabsList.map((tab) => ({
+                            id: tab.key,
+                            label: tab.label,
+                        }))}
+                        value={activeTab}
+                        onChange={handleTabChange}
+                        ariaLabel={t("search.tabsAria", { defaultValue: "Search categories" })}
+                        variant="segmented"
+                        layout="scroll"
+                    />
                 </div>
-            </div>
+            )}
 
             {/* Header when viewing a specific category tab */}
-            {activeTab !== "all" && initialQuery.trim() && !isLoading && (
+            {activeTab !== "all" && cleanQuery.length >= 2 && !isLoading && searchData.success && (
                 <div className="flex items-center justify-between pb-1">
                     <span className="text-xs font-semibold uppercase tracking-wider text-text-muted">
-                        {tabsList.find((t) => t.key === activeTab)?.label} · {searchData.pagination.total} {t("common.results", { defaultValue: "kết quả" })}
+                        {tabsList.find((tabItem) => tabItem.key === activeTab)?.label} · {searchData.pagination.total} {t("common.results")}
                     </span>
                 </div>
             )}
@@ -301,27 +463,60 @@ export const SearchResultsPage = () => {
 
             {/* Results Section */}
             {!isLoading && (
-                !initialQuery.trim() ? (
+                !cleanQuery ? (
                     <div className="flex flex-col items-center justify-center py-24 px-4 text-center gap-2">
                         <p className="text-sm font-medium text-text">
-                            {t("search.emptyPromptTitle", { defaultValue: "Tìm kiếm trên Ludon" })}
+                            {t("search.emptyPromptTitle")}
                         </p>
                         <p className="text-xs text-text-muted max-w-sm leading-relaxed">
-                            {t("search.emptyPromptDesc", {
-                                defaultValue: "Sử dụng thanh tìm kiếm phía trên để tìm kiếm game, cộng đồng, bài viết hoặc người dùng.",
-                            })}
+                            {t("search.emptyPromptDesc")}
                         </p>
+                    </div>
+                ) : cleanQuery.length < 2 ? (
+                    <div className="flex flex-col items-center justify-center py-24 px-4 text-center gap-2">
+                        <p className="text-sm font-medium text-text">
+                            {t("search.queryTooShort")}
+                        </p>
+                    </div>
+                ) : !searchData.success ? (
+                    <div className="flex flex-col items-center justify-center py-24 px-4 text-center gap-3">
+                        <p className="text-sm font-medium text-text">
+                            {searchData.error || t("common.error")}
+                        </p>
+                        <button
+                            type="button"
+                            onClick={() => {
+                                forceRefreshRef.current = true;
+                                setRetryNonce((n) => n + 1);
+                            }}
+                            className="px-4 py-1.5 rounded-lg bg-surface-inner hover:bg-surface-hover text-xs font-semibold text-text transition-colors cursor-pointer"
+                        >
+                            {t("common.retry")}
+                        </button>
                     </div>
                 ) : searchData.pagination.total === 0 ? (
                     <div className="flex flex-col items-center justify-center py-24 px-4 text-center gap-2">
                         <p className="text-sm font-medium text-text">
-                            {t("search.noResultsTitle", { defaultValue: "Không tìm thấy kết quả phù hợp" })}
+                            {t("search.noResultsTitle")}
                         </p>
                         <p className="text-xs text-text-muted max-w-sm leading-relaxed">
-                            {t("search.noResultsDesc", {
-                                defaultValue: "Thử tìm kiếm bằng từ khóa khác hoặc kiểm tra lại lỗi chính tả.",
-                            })}
+                            {t("search.noResultsDesc")}
                         </p>
+                    </div>
+                ) : !hasVisibleItems ? (
+                    <div className="flex flex-col items-center justify-center py-24 px-4 text-center gap-3">
+                        <p className="text-sm font-medium text-text">
+                            {t("search.noResultsTitle")}
+                        </p>
+                        {currentPage > 1 && (
+                            <button
+                                type="button"
+                                onClick={() => handlePageChange(1)}
+                                className="px-4 py-1.5 rounded-lg bg-surface-inner hover:bg-surface-hover text-xs font-semibold text-text transition-colors cursor-pointer"
+                            >
+                                {t("pagination.pageSummary", { page: 1, totalPages: Math.max(1, searchData.pagination.totalPages) })}
+                            </button>
+                        )}
                     </div>
                 ) : (
                     <div className="flex flex-col gap-10">
@@ -329,11 +524,17 @@ export const SearchResultsPage = () => {
                             <SearchGamesSection
                                 games={resGames}
                                 followedSlugs={followedSlugs}
-                                showViewAll={activeTab === "all" && categoryCounts.totalGames > 5}
+                                showViewAll={activeTab === "all" && resGames.length < categoryCounts.totalGames}
                                 totalGames={categoryCounts.totalGames}
                                 onViewAll={() => handleTabChange("games")}
-                                onOpenGame={(slug) => navigate({ to: `/game/${slug}` })}
-                                onToggleFollow={toggleFollowGame}
+                                onOpenGame={(slug) => navigate({ to: "/game/$gameSlug", params: { gameSlug: slug } })}
+                                onToggleFollow={(slug) => {
+                                    if (!isLoggedIn) {
+                                        navigate({ to: "/auth" });
+                                        return;
+                                    }
+                                    toggleFollowGame(slug);
+                                }}
                                 t={t}
                             />
                         )}
@@ -341,14 +542,14 @@ export const SearchResultsPage = () => {
                         {(activeTab === "all" || activeTab === "communities") && (
                             <SearchCommunitiesSection
                                 communities={resCommunities}
-                                showViewAll={activeTab === "all" && categoryCounts.totalCommunities > 4}
+                                showViewAll={activeTab === "all" && resCommunities.length < categoryCounts.totalCommunities}
                                 totalCommunities={categoryCounts.totalCommunities}
                                 onViewAll={() => handleTabChange("communities")}
                                 onOpenCommunity={(communityId) =>
                                     navigate({ to: "/community/$communityId", params: { communityId } })
                                 }
                                 onToggleJoin={(id) => {
-                                    if (!requireVerifiedEmail("tham gia cộng đồng")) return;
+                                    if (!requireVerifiedEmail(t("searchExtra.actionJoinCommunity"))) return;
                                     toggleJoinCommunity(id);
                                 }}
                                 t={t}
@@ -358,7 +559,9 @@ export const SearchResultsPage = () => {
                         {(activeTab === "all" || activeTab === "users") && (
                             <SearchUsersSection
                                 users={resUsers}
-                                showViewAll={activeTab === "all" && categoryCounts.totalUsers > 4}
+                                currentUserId={currentUser?.id}
+                                pendingActionUserIds={pendingFriendUserIds}
+                                showViewAll={activeTab === "all" && resUsers.length < categoryCounts.totalUsers}
                                 totalUsers={categoryCounts.totalUsers}
                                 onViewAll={() => handleTabChange("users")}
                                 onOpenProfile={(profileParam) =>
@@ -372,10 +575,10 @@ export const SearchResultsPage = () => {
                         {(activeTab === "all" || activeTab === "posts") && (
                             <SearchPostsSection
                                 posts={resPosts}
-                                showViewAll={activeTab === "all" && categoryCounts.totalPosts > 3}
+                                showViewAll={activeTab === "all" && resPosts.length < categoryCounts.totalPosts}
                                 totalPosts={categoryCounts.totalPosts}
                                 onViewAll={() => handleTabChange("posts")}
-                                onOpenPost={(postId) => navigate({ to: `/post/${postId}` })}
+                                onOpenPost={(postId) => navigate({ to: "/post/$postId", params: { postId: String(postId) } })}
                                 t={t}
                             />
                         )}
@@ -387,7 +590,7 @@ export const SearchResultsPage = () => {
                                 totalPages={searchData.pagination.totalPages}
                                 onPageChange={handlePageChange}
                                 totalItems={searchData.pagination.total}
-                                itemsPerPage={PAGE_SIZE}
+                                itemsPerPage={pageSize}
                             />
                         )}
                     </div>

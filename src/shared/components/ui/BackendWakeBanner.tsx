@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { CircleNotch as Loader2 } from "@phosphor-icons/react";
-import { useThemeStore } from "@/shared/store/useThemeStore";
+import { useTranslation } from "@/shared/hooks/useTranslate";
 
 /**
  * Displays a subtle, non-blocking status pill when the backend (Render Free tier)
@@ -8,7 +8,7 @@ import { useThemeStore } from "@/shared/store/useThemeStore";
  */
 export const BackendWakeBanner = () => {
     const [isWaking, setIsWaking] = useState(false);
-    const language = useThemeStore((state) => state.language);
+    const { t } = useTranslation();
 
     useEffect(() => {
         if (typeof window === "undefined") return;
@@ -34,11 +34,7 @@ export const BackendWakeBanner = () => {
             className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[120] flex items-center gap-2.5 px-4 py-2.5 rounded-full bg-surface border border-border-strong shadow-lg text-xs font-medium text-text animate-slide-up"
         >
             <Loader2 className="w-3.5 h-3.5 text-primary animate-spin shrink-0" />
-            <span>
-                {language === "en"
-                    ? "Waking up server (free tier cold start, ~15–30s)..."
-                    : "Máy chủ đang khởi động lại (khoảng 15–30 giây), vui lòng đợi..."}
-            </span>
+            <span>{t("common.backendWaking")}</span>
         </div>
     );
 };

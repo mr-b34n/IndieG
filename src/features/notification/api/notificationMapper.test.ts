@@ -30,8 +30,8 @@ describe("notificationMapper", () => {
     expect(item.id).toBe("notif-comment-1");
     expect(item.userId).toBe("user-current");
     expect(item.type).toBe("comment");
-    expect(item.title).toBe("Bình luận mới");
-    expect(item.message).toBe('Pixel Master đã bình luận bài viết của bạn: "Great game design!"');
+    expect(item.title).toBe("New comment");
+    expect(item.message).toBe('Pixel Master commented on your post: "Great game design!"');
     expect(item.link).toBe("/post/post-123");
     expect(item.avatarUrl).toBe("https://example.com/avatar.png");
     expect(item.isRead).toBe(false);
@@ -60,8 +60,8 @@ describe("notificationMapper", () => {
 
     expect(item.id).toBe("notif-reply-1");
     expect(item.type).toBe("reply");
-    expect(item.title).toBe("Phản hồi mới");
-    expect(item.message).toBe('Gamer Ninety Nine đã trả lời bình luận của bạn: "I agree with you"');
+    expect(item.title).toBe("New reply");
+    expect(item.message).toBe('Gamer Ninety Nine replied to your comment: "I agree with you"');
     expect(item.link).toBe("/post/post-999");
     expect(item.isRead).toBe(true);
   });
@@ -87,8 +87,8 @@ describe("notificationMapper", () => {
     const item = mapBackendNotificationToItem(dto);
 
     expect(item.type).toBe("mention");
-    expect(item.title).toBe("Nhắc đến bạn");
-    expect(item.message).toBe("Reviewer Pro đã nhắc đến bạn trong một bình luận");
+    expect(item.title).toBe("Mentioned you");
+    expect(item.message).toBe("Reviewer Pro mentioned you in a comment");
     expect(item.link).toBe("/post/post-555");
   });
 
@@ -109,8 +109,8 @@ describe("notificationMapper", () => {
 
     const itemReq = mapBackendNotificationToItem(dtoReq);
     expect(itemReq.type).toBe("community");
-    expect(itemReq.title).toBe("Lời mời kết bạn");
-    expect(itemReq.message).toBe("Good Chum đã gửi lời mời kết bạn");
+    expect(itemReq.title).toBe("Friend request");
+    expect(itemReq.message).toBe("Good Chum sent you a friend request");
     expect(itemReq.link).toBe("/profile/chummer");
 
     const dtoAccept: BackendNotificationDto = {
@@ -127,8 +127,8 @@ describe("notificationMapper", () => {
     };
 
     const itemAccept = mapBackendNotificationToItem(dtoAccept);
-    expect(itemAccept.title).toBe("Chấp nhận kết bạn");
-    expect(itemAccept.message).toBe("Good Chum đã đồng ý lời mời kết bạn");
+    expect(itemAccept.title).toBe("Friend request accepted");
+    expect(itemAccept.message).toBe("Good Chum accepted your friend request");
   });
 
   it("maps COMMUNITY_JOIN_REQUEST and COMMUNITY_ROLE_CHANGED correctly", () => {
@@ -143,8 +143,8 @@ describe("notificationMapper", () => {
     };
 
     const itemJoin = mapBackendNotificationToItem(dtoJoin);
-    expect(itemJoin.title).toBe("Yêu cầu tham gia cộng đồng");
-    expect(itemJoin.message).toBe("Newbie muốn tham gia Indie Devs");
+    expect(itemJoin.title).toBe("Community join request");
+    expect(itemJoin.message).toBe("Newbie wants to join Indie Devs");
     expect(itemJoin.link).toBe("/community/comm-1/manage");
 
     const dtoRole: BackendNotificationDto = {
@@ -157,8 +157,8 @@ describe("notificationMapper", () => {
     };
 
     const itemRole = mapBackendNotificationToItem(dtoRole);
-    expect(itemRole.title).toBe("Cập nhật vai trò");
-    expect(itemRole.message).toBe("Vai trò trong Indie Devs đổi thành Moderator");
+    expect(itemRole.title).toBe("Role updated");
+    expect(itemRole.message).toBe("Your role in Indie Devs changed to Moderator");
     expect(itemRole.link).toBe("/community/comm-1");
   });
 
@@ -184,8 +184,8 @@ describe("notificationMapper", () => {
     expect(itemLike.id).toBe("notif-like-1");
     expect(itemLike.userId).toBe("user-author");
     expect(itemLike.type).toBe("like");
-    expect(itemLike.title).toBe("Lượt thích mới");
-    expect(itemLike.message).toBe("Liker Fan đã thích bài viết của bạn");
+    expect(itemLike.title).toBe("New like");
+    expect(itemLike.message).toBe("Liker Fan liked your post");
     expect(itemLike.link).toBe("/post/post-789");
     expect(itemLike.referenceId).toBe("post-789");
     expect(itemLike.isRead).toBe(false);
@@ -204,7 +204,7 @@ describe("notificationMapper", () => {
 
     const itemMilestone = mapBackendNotificationToItem(dtoMilestone);
     expect(itemMilestone.type).toBe("like");
-    expect(itemMilestone.title).toBe("Lượt thích mới");
+    expect(itemMilestone.title).toBe("New like");
     expect(itemMilestone.link).toBe("/post/post-456");
   });
 
@@ -221,7 +221,7 @@ describe("notificationMapper", () => {
 
     const itemSys = mapBackendNotificationToItem(dtoSys);
     expect(itemSys.type).toBe("system");
-    expect(itemSys.title).toBe("Thông báo hệ thống");
+    expect(itemSys.title).toBe("System announcement");
     expect(itemSys.message).toBe("Maintenance scheduled at midnight");
     expect(itemSys.link).toBe("/status");
 
@@ -236,7 +236,7 @@ describe("notificationMapper", () => {
 
     const itemUnknown = mapBackendNotificationToItem(dtoUnknown);
     expect(itemUnknown.type).toBe("system");
-    expect(itemUnknown.message).toBe("Bạn có thông báo mới từ hệ thống Ludon");
+    expect(itemUnknown.message).toBe("You have a new announcement from Ludon");
     expect(itemUnknown.link).toBe("/");
   });
 });

@@ -38,11 +38,19 @@ export function useProfileFriendships({
     targetUserName,
     triggerToast,
 }: UseProfileFriendshipsParams) {
-    const shouldFetchFriends = isLoggedIn && (!isOwnProfile || isFriendsTabActive);
-    const { data: rawFriends = [], isLoading: isFriendsLoading } = useFriendsQuery(shouldFetchFriends);
-    const { data: rawIncomingRequests = [], isLoading: isIncomingLoading } = useIncomingFriendRequestsQuery(shouldFetchFriends);
-    const { data: rawOutgoingRequests = [], isLoading: isOutgoingLoading } = useOutgoingFriendRequestsQuery(shouldFetchFriends);
-    const { data: rawBlockedUsers = [], isLoading: isBlockedLoading } = useBlockedUsersQuery(shouldFetchFriends);
+    const targetUserId = isUuid(rawTargetUserId) ? rawTargetUserId : "";
+
+    const shouldFetchMySocial = isLoggedIn && (!isOwnProfile || isFriendsTabActive);
+    const shouldFetchTargetFriends = isLoggedIn && !isOwnProfile && Boolean(targetUserId);
+
+    const { data: rawMyFriends = [], isLoading: isMyFriendsLoading } = useFriendsQuery(shouldFetchMySocial);
+    const { data: rawTargetFriends = [], isLoading: isTargetFriendsLoading } = useFriendsQuery(
+        shouldFetchTargetFriends,
+        targetUserId
+    );
+    const { data: rawIncomingRequests = [], isLoading: isIncomingLoading } = useIncomingFriendRequestsQuery(shouldFetchMySocial);
+    const { data: rawOutgoingRequests = [], isLoading: isOutgoingLoading } = useOutgoingFriendRequestsQuery(shouldFetchMySocial);
+    const { data: rawBlockedUsers = [], isLoading: isBlockedLoading } = useBlockedUsersQuery(shouldFetchMySocial);
 
     const sendFriendRequestMutation = useSendFriendRequestMutation();
     const acceptFriendRequestMutation = useAcceptFriendRequestMutation();
@@ -51,12 +59,12 @@ export function useProfileFriendships({
     const blockUserMutation = useBlockUserMutation();
     const unblockUserMutation = useUnblockUserMutation();
 
-    const friendsList = useMemo<FriendEntry[]>(() => {
-        if (!Array.isArray(rawFriends)) return [];
-        return rawFriends
+    const myFriendsList = useMemo<FriendEntry[]>(() => {
+        if (!Array.isArray(rawMyFriends)) return [];
+        return rawMyFriends
             .map((item) => extractFriendEntry(item, currentUserId))
             .filter((f): f is FriendEntry => f !== null);
-    }, [rawFriends, currentUserId]);
+    }, [rawMyFriends, currentUserId]);
 
     const friendRequestsList = useMemo<FriendRequest[]>(() => {
         const raw = Array.isArray(rawIncomingRequests)
@@ -89,19 +97,40 @@ export function useProfileFriendships({
             .filter((b): b is FriendEntry => b !== null);
     }, [rawBlockedUsers, currentUserId]);
 
-    const targetUserId = isUuid(rawTargetUserId) ? rawTargetUserId : "";
+    const myFriendUserIds = useMemo(() => {
+        const set = new Set<string>();
+        myFriendsList.forEach((f) => {
+            if (f.userId) set.add(f.userId);
+            if (f.id) set.add(f.id);
+        });
+        return set;
+    }, [myFriendsList]);
+
+    const targetFriendsList = useMemo<FriendEntry[]>(() => {
+        if (isOwnProfile || !Array.isArray(rawTargetFriends)) return [];
+        return rawTargetFriends
+            .map((item) => extractFriendEntry(item, targetUserId))
+            .filter((f): f is FriendEntry => f !== null)
+            .map((f) => ({
+                ...f,
+                isFriend: Boolean((f.userId && myFriendUserIds.has(f.userId)) || (f.id && myFriendUserIds.has(f.id))),
+            }));
+    }, [isOwnProfile, rawTargetFriends, targetUserId, myFriendUserIds]);
+
+    const friendsList = isOwnProfile ? myFriendsList : targetFriendsList;
+    const isFriendsLoading = isOwnProfile ? isMyFriendsLoading : isTargetFriendsLoading;
 
     const currentFriendEntry = useMemo(() => {
         if (isOwnProfile) return null;
         return (
-            friendsList.find((f) => {
+            myFriendsList.find((f) => {
                 if (targetUserId && (f.userId === targetUserId || f.id === targetUserId)) return true;
                 if (f.handle && targetUserHandle && f.handle.replace(/^@/, "").toLowerCase() === targetUserHandle) return true;
                 if (f.name && f.name.toLowerCase() === targetUserName) return true;
                 return false;
             }) || null
         );
-    }, [isOwnProfile, friendsList, targetUserId, targetUserHandle, targetUserName]);
+    }, [isOwnProfile, myFriendsList, targetUserId, targetUserHandle, targetUserName]);
 
     const outgoingRequestEntry = useMemo(() => {
         if (isOwnProfile) return null;
@@ -151,6 +180,11 @@ export function useProfileFriendships({
         blockUserMutation.isPending ||
         unblockUserMutation.isPending;
 
+    const getErrorMessage = (err: unknown) =>
+        err && typeof err === "object" && "message" in err && typeof (err as { message?: unknown }).message === "string"
+            ? (err as { message: string }).message
+            : undefined;
+
     const handleAddFriend = async (friendTarget?: FriendEntry | string) => {
         const rawTarget =
             typeof friendTarget === "object"
@@ -158,13 +192,14 @@ export function useProfileFriendships({
                 : targetUserId || (typeof friendTarget === "string" ? friendTarget : "");
         const targetId = isUuid(rawTarget) ? rawTarget : "";
         if (!targetId) return;
-        setLocalPendingSent(true);
+        const isViewingTarget = !friendTarget;
+        if (isViewingTarget) setLocalPendingSent(true);
         try {
             await sendFriendRequestMutation.mutateAsync({ addresseeId: targetId });
             triggerToast();
         } catch (e) {
-            setLocalPendingSent(false);
-            console.error("Failed to send friend request:", e);
+            if (isViewingTarget) setLocalPendingSent(false);
+            triggerToast(false, getErrorMessage(e));
         }
     };
 
@@ -183,7 +218,7 @@ export function useProfileFriendships({
             await unfriendMutation.mutateAsync(friendshipId);
             triggerToast();
         } catch (e) {
-            console.error("Failed to unfriend:", e);
+            triggerToast(false, getErrorMessage(e));
         }
     };
 
@@ -194,7 +229,7 @@ export function useProfileFriendships({
             await acceptFriendRequestMutation.mutateAsync(reqId);
             triggerToast();
         } catch (e) {
-            console.error("Failed to accept friend request:", e);
+            triggerToast(false, getErrorMessage(e));
         }
     };
 
@@ -205,7 +240,7 @@ export function useProfileFriendships({
             await cancelFriendRequestMutation.mutateAsync(reqId);
             triggerToast();
         } catch (e) {
-            console.error("Failed to decline friend request:", e);
+            triggerToast(false, getErrorMessage(e));
         }
     };
 
@@ -217,7 +252,7 @@ export function useProfileFriendships({
             await cancelFriendRequestMutation.mutateAsync(reqId);
             triggerToast();
         } catch (e) {
-            console.error("Failed to cancel friend request:", e);
+            triggerToast(false, getErrorMessage(e));
         }
     };
 
@@ -232,7 +267,7 @@ export function useProfileFriendships({
             await blockUserMutation.mutateAsync(blockId);
             triggerToast();
         } catch (e) {
-            console.error("Failed to block user:", e);
+            triggerToast(false, getErrorMessage(e));
         }
     };
 
@@ -247,7 +282,7 @@ export function useProfileFriendships({
             await unblockUserMutation.mutateAsync(unblockId);
             triggerToast();
         } catch (e) {
-            console.error("Failed to unblock user:", e);
+            triggerToast(false, getErrorMessage(e));
         }
     };
 

@@ -22,8 +22,14 @@ export const TagsInput: React.FC<TagsInputProps> = ({
             .replace(/^#+/, "")
             .replace(/[, ]+/g, "")
             .toLowerCase();
-        if (!cleaned) return;
-        if (!tags.includes(cleaned) && tags.length < 10) {
+        if (!cleaned) {
+            setInputValue("");
+            return;
+        }
+        if (tags.length >= 10 && !tags.includes(cleaned)) {
+            return;
+        }
+        if (!tags.includes(cleaned)) {
             onChange([...tags, cleaned]);
         }
         setInputValue("");
@@ -71,7 +77,7 @@ export const TagsInput: React.FC<TagsInputProps> = ({
             {tags.map((tag) => (
                 <span
                     key={tag}
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium text-text-muted hover:text-text bg-white/[0.04] hover:bg-white/[0.08] transition-colors group select-none animate-fade-in"
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium text-text-muted hover:text-text bg-surface-hover/70 hover:bg-surface-hover transition-colors group select-none animate-fade-in"
                 >
                     <span className="text-primary/70 font-semibold">#</span>
                     <span>{tag}</span>
@@ -82,7 +88,8 @@ export const TagsInput: React.FC<TagsInputProps> = ({
                             removeTag(tag);
                         }}
                         className="text-text-faint group-hover:text-text-muted hover:text-rose-400 p-0.5 rounded cursor-pointer transition-colors"
-                        title="Remove tag"
+                        title={t("feed.removeTag")}
+                        aria-label={t("feed.removeTag")}
                     >
                         <FontAwesomeIcon icon={faXmark} className="text-[9px]" />
                     </button>
@@ -100,11 +107,18 @@ export const TagsInput: React.FC<TagsInputProps> = ({
                 onPaste={handlePaste}
                 placeholder={
                     tags.length === 0
-                        ? t('feed.tagsPlaceholder', { defaultValue: 'Thêm thẻ...' })
-                        : t('feed.addMoreTags', { defaultValue: '+ thẻ' })
+                        ? t('feed.tagsPlaceholder')
+                        : tags.length >= 10
+                        ? "10/10"
+                        : t('feed.addMoreTags')
                 }
                 className="bg-transparent border-none outline-none text-xs text-text placeholder:text-text-faint/35 min-w-[90px] flex-1 py-0.5 focus:ring-0"
             />
+            {tags.length >= 8 && (
+                <span className={`text-[10px] font-mono shrink-0 ${tags.length >= 10 ? "text-amber-400" : "text-text-faint"}`}>
+                    {tags.length}/10
+                </span>
+            )}
         </div>
     );
 };

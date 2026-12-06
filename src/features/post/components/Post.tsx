@@ -1,18 +1,21 @@
-import React, { useState, useEffect, memo } from "react";
+import React, { useState, useEffect, useCallback, useRef, memo } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useAuthStore } from "@/features/auth/store/useAuthStore";
 import { Lightbox } from "@/shared/components/ui/Lightbox";
 import { ReportModal } from "@/features/report";
 import { useBookmarksStore } from "@/features/bookmark";
 import { EditPostModal } from "./EditPostModal";
+import { DeletePostConfirmModal } from "./post/DeletePostConfirmModal";
 import { useCommunitiesStore } from "@/features/community";
 import { getCurrentAuthor } from "../helpers/getCurrentAuthor";
 import { useTranslation } from "@/shared/hooks/useTranslate";
 import { type PostFileAttachment, type PostData } from "../types";
 import { useBookmarkInteraction } from "../api/interaction-api";
 import { useFeedNavigationStore } from "../store/useFeedNavigationStore";
+import { usePostsStore } from "../store/usePostsStore";
 import { usePostVote } from "../hooks/usePostVote";
 import { usePostOperations } from "../hooks/usePostOperations";
+import { toast } from "@/shared/store/useToastStore";
 import {
     PostHeader,
     type PostHeaderProps,
@@ -68,22 +71,35 @@ const PostComponent = ({
     isDetailView = false,
     hideCommunity = false,
 }: PostProps) => {
-    const { t, language } = useTranslation();
+    const { t } = useTranslation();
     const user = useAuthStore((state) => state.user);
     const isLoggedIn = !!user;
 
     const isStoredBookmarked = useBookmarksStore((state) => state.isBookmarked(post.id));
-    const bookmarked = typeof (post as { isBookmarked?: boolean }).isBookmarked === "boolean"
-        ? ((post as { isBookmarked?: boolean }).isBookmarked || isStoredBookmarked)
-        : isStoredBookmarked;
-    const toggleBookmark = useBookmarksStore((state) => state.toggleBookmark);
+    const addBookmark = useBookmarksStore((state) => state.addBookmark);
+    const removeBookmark = useBookmarksStore((state) => state.removeBookmark);
+    const [bookmarkOverride, setBookmarkOverride] = useState<{
+        postId: string | number;
+        value: boolean;
+    } | null>(null);
+    const hasServerBookmark = typeof (post as { isBookmarked?: boolean }).isBookmarked === "boolean";
+    const bookmarked =
+        bookmarkOverride && String(bookmarkOverride.postId) === String(post.id)
+            ? bookmarkOverride.value
+            : hasServerBookmark
+              ? Boolean((post as { isBookmarked?: boolean }).isBookmarked)
+              : isStoredBookmarked;
     const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
     const [showActionMenu, setShowActionMenu] = useState(false);
     const [showShareMenu, setShowShareMenu] = useState(false);
     const [showReportModal, setShowReportModal] = useState(false);
     const [showEditModal, setShowEditModal] = useState(false);
+    const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
     const [linkCopied, setLinkCopied] = useState(false);
-    const [isRevealed, setIsRevealed] = useState(!(post.isSpoiler || post.isNsfw));
+    const copyTimerRef = useRef<number | null>(null);
+    const warningSig = `${post.id}:${Boolean(post.isSpoiler)}:${Boolean(post.isNsfw)}`;
+    const [revealedSig, setRevealedSig] = useState<string | null>(null);
+    const isRevealed = !(post.isSpoiler || post.isNsfw) || revealedSig === warningSig;
     const [isContentExpanded, setIsContentExpanded] = useState(isDetailView);
 
     const getCommunityById = useCommunitiesStore((state) => state.getCommunityById);
@@ -92,7 +108,7 @@ const PostComponent = ({
         || (post.communityName ? { id: post.communityId || "", name: post.communityName } : null)
         || (post.gameTag ? { id: post.communityId || "", name: post.gameTag } : null);
 
-    const { score, isLiked, isDownvoted, handleLike, handleDownvote } = usePostVote({ post, onEdit });
+    const { score, isLiked, isDownvoted, handleLike, handleDownvote } = usePostVote({ post });
 
     const {
         handleDelete,
@@ -111,7 +127,7 @@ const PostComponent = ({
     });
 
     const navigate = useNavigate();
-    const bookmarkMutation = useBookmarkInteraction(post.id);
+    const { mutateAsync: mutateBookmark } = useBookmarkInteraction(post.id);
     const requireVerifiedEmail = useAuthStore((state) => state.requireVerifiedEmail);
 
     const isFocused = useFeedNavigationStore(
@@ -120,27 +136,41 @@ const PostComponent = ({
     const setFocusedPostId = useFeedNavigationStore((state) => state.setFocusedPostId);
     const registerPostActions = useFeedNavigationStore((state) => state.registerPostActions);
 
-    const handleToggleBookmark = async (e: React.MouseEvent) => {
+    const handleToggleBookmark = useCallback(async (e: React.MouseEvent) => {
         e.stopPropagation();
         if (!isLoggedIn) {
             navigate({ to: "/auth" });
             return;
         }
-        if (!requireVerifiedEmail("lưu bài viết")) return;
+        if (!requireVerifiedEmail(t("post.actionBookmark"))) return;
 
-        const nextBookmarked = !bookmarked;
-        toggleBookmark(post.id);
-        try {
-            await bookmarkMutation.mutateAsync(nextBookmarked);
-        } catch {
-            toggleBookmark(post.id);
+        const prevBookmarked = bookmarked;
+        const nextBookmarked = !prevBookmarked;
+        setBookmarkOverride({ postId: post.id, value: nextBookmarked });
+        if (nextBookmarked) {
+            addBookmark(post.id);
+        } else {
+            removeBookmark(post.id);
         }
-    };
+        usePostsStore.getState().updatePost(post.id, { isBookmarked: nextBookmarked });
+        try {
+            await mutateBookmark(nextBookmarked);
+        } catch (err) {
+            setBookmarkOverride({ postId: post.id, value: prevBookmarked });
+            if (prevBookmarked) {
+                addBookmark(post.id);
+            } else {
+                removeBookmark(post.id);
+            }
+            usePostsStore.getState().updatePost(post.id, { isBookmarked: prevBookmarked });
+            toast.error(err instanceof Error && err.message ? err.message : t("post.bookmarkFailed"));
+        }
+    }, [isLoggedIn, navigate, requireVerifiedEmail, t, bookmarked, addBookmark, removeBookmark, post.id, mutateBookmark]);
 
     const postUrl = typeof window !== "undefined" ? `${window.location.origin}/post/${post.id}` : "";
 
     const authorObj = typeof post.author === "object" && post.author !== null ? post.author : null;
-    const authorName = authorObj?.name || (authorObj as { displayName?: string })?.displayName || authorObj?.username || (typeof post.author === "string" ? post.author : t('community.roleMember', { defaultValue: "Thành viên" }));
+    const authorName = authorObj?.name || (authorObj as { displayName?: string })?.displayName || authorObj?.username || (typeof post.author === "string" ? post.author : t('post.memberFallback'));
     const authorUsername = authorObj?.username || (typeof post.author === "object" ? (post.author as { handle?: string })?.handle : undefined);
     const authorAvatar = authorObj ? (authorObj.avatar || authorObj.avatarUrl || post.authorAvatar) : post.authorAvatar;
     const myAuthorName = getCurrentAuthor();
@@ -185,17 +215,29 @@ const PostComponent = ({
         navigate({ to: "/profile/$userId", params: { userId: targetUserId } });
     };
 
+    useEffect(() => {
+        return () => {
+            if (copyTimerRef.current !== null) {
+                window.clearTimeout(copyTimerRef.current);
+            }
+        };
+    }, []);
+
     const handleCopyLink = async (e: React.MouseEvent) => {
         e.stopPropagation();
         try {
             await navigator.clipboard.writeText(postUrl);
             setLinkCopied(true);
-            setTimeout(() => {
+            if (copyTimerRef.current !== null) {
+                window.clearTimeout(copyTimerRef.current);
+            }
+            copyTimerRef.current = window.setTimeout(() => {
                 setLinkCopied(false);
                 setShowShareMenu(false);
             }, 1500);
         } catch {
             setShowShareMenu(false);
+            toast.error(t("post.clipboardError"));
         }
     };
 
@@ -214,22 +256,64 @@ const PostComponent = ({
         setShowShareMenu(false);
     };
 
+    const storedCommunity = post.communityId ? getCommunityById(post.communityId) : undefined;
+    const storedCommRole = (storedCommunity as { myRole?: string | null } | undefined)?.myRole?.toUpperCase();
+    const userIdentifiers = new Set(
+        [user?.id, user?.username, user?.name]
+            .filter((v): v is string => Boolean(v))
+            .map((v) => v.replace(/^@/, "").toLowerCase())
+    );
+    const isCommunityStaff = Boolean(
+        user &&
+            storedCommunity &&
+            (storedCommRole === "OWNER" ||
+                storedCommRole === "MODERATOR" ||
+                storedCommRole === "ADMIN" ||
+                (storedCommunity.owner &&
+                    userIdentifiers.has(storedCommunity.owner.replace(/^@/, "").toLowerCase())) ||
+                (Array.isArray(storedCommunity.admins) &&
+                    storedCommunity.admins.some((a) => userIdentifiers.has(a.replace(/^@/, "").toLowerCase()))) ||
+                (Array.isArray(storedCommunity.mods) &&
+                    storedCommunity.mods.some((m) => userIdentifiers.has(m.replace(/^@/, "").toLowerCase()))))
+    );
+    const canPin = user?.role === "admin" || isCommunityStaff;
+
     useEffect(() => {
         if (!isFocused && !isDetailView) return;
         return registerPostActions(post.id, {
             upvote: () => handleLike({ stopPropagation: () => {} } as React.MouseEvent),
             downvote: () => handleDownvote({ stopPropagation: () => {} } as React.MouseEvent),
             bookmark: () => handleToggleBookmark({ stopPropagation: () => {} } as React.MouseEvent),
-            pin: () => handleTogglePin(),
+            pin: () => {
+                if (canPin) void handleTogglePin();
+            },
         });
-    }, [isFocused, isDetailView, post.id, handleLike, handleDownvote, handleToggleBookmark, post.pinned, authorName, authorUsername]);
+    }, [
+        isFocused,
+        isDetailView,
+        post.id,
+        canPin,
+        registerPostActions,
+        handleLike,
+        handleDownvote,
+        handleToggleBookmark,
+        handleTogglePin,
+    ]);
 
     return (
         <article
             id={`post-article-${post.id}`}
+            tabIndex={isDetailView ? undefined : 0}
             onClick={() => {
                 setFocusedPostId(post.id);
                 handleNavigate();
+            }}
+            onKeyDown={(e) => {
+                if (!isDetailView && e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+                    e.preventDefault();
+                    setFocusedPostId(post.id);
+                    handleNavigate();
+                }
             }}
             className={`
                 w-full border-none transition-all duration-150
@@ -238,7 +322,7 @@ const PostComponent = ({
                 ${isFocused && !isDetailView ? "ring-2 ring-primary/60 shadow-lg rounded-[14px]" : ""}
                 ${isDetailView 
                     ? "py-4 pb-5 mb-0 relative" 
-                    : "cursor-pointer group px-3.5 sm:px-4 py-4 relative"
+                    : "cursor-pointer group px-3.5 sm:px-4 py-4 relative focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 focus-visible:rounded-[14px]"
                 }
             `}
         >
@@ -269,22 +353,29 @@ const PostComponent = ({
                     setShowActionMenu={setShowActionMenu}
                     setShowShareMenu={setShowShareMenu}
                     handleEdit={handleEdit}
-                    handleDelete={handleDelete}
+                    handleDelete={(e) => {
+                        e.stopPropagation();
+                        setShowActionMenu(false);
+                        setShowDeleteConfirm(true);
+                    }}
                     handleReport={(e) => {
                         e.stopPropagation();
                         setShowActionMenu(false);
+                        if (!isLoggedIn) {
+                            navigate({ to: "/auth" });
+                            return;
+                        }
                         setShowReportModal(true);
                     }}
-                    allowComments={post.allowComments !== false}
+                    allowComments={post.allowComments !== false && !post.locked}
                     onToggleAllowComments={handleToggleAllowComments}
                     isSpoiler={post.isSpoiler}
                     onToggleSpoiler={handleToggleSpoiler}
                     isNsfw={post.isNsfw}
                     onToggleNsfw={handleToggleNsfw}
                     pinned={post.pinned}
-                    onTogglePin={handleTogglePin}
+                    onTogglePin={canPin ? handleTogglePin : undefined}
                     t={t}
-                    language={language}
                 />
 
                 {/* 2. Title (18–20px / 700 / max 2 lines) */}
@@ -319,7 +410,7 @@ const PostComponent = ({
                     isRevealed={isRevealed}
                     onRevealWarning={(e) => {
                         e.stopPropagation();
-                        setIsRevealed(true);
+                        setRevealedSig(warningSig);
                     }}
                     onImageClick={setLightboxIndex}
                     t={t}
@@ -329,7 +420,10 @@ const PostComponent = ({
                 <PostTags
                     tags={post.tags}
                     onTagClick={(tag) => {
-                        navigate({ to: `/search?q=${encodeURIComponent(tag)}` });
+                        navigate({
+                            to: "/search",
+                            search: { q: tag, tab: "all", type: "all", page: 1, size: 10 },
+                        });
                     }}
                 />
 
@@ -340,20 +434,22 @@ const PostComponent = ({
                     isDownvoted={isDownvoted}
                     onLike={handleLike}
                     onDownvote={handleDownvote}
-                    commentsCount={post.comments ?? 0}
-                    allowComments={post.allowComments}
+                    commentsCount={post.commentsCount ?? post.comments ?? 0}
+                    allowComments={post.allowComments !== false && !post.locked}
                     onCommentClick={(e) => {
                         e.stopPropagation();
                         if (!isDetailView) handleNavigate();
                     }}
                     showShareMenu={showShareMenu}
                     setShowShareMenu={setShowShareMenu}
+                    onBeforeOpenShare={() => setShowActionMenu(false)}
                     handleCopyLink={handleCopyLink}
                     handleShareX={handleShareX}
                     handleShareFacebook={handleShareFacebook}
                     linkCopied={linkCopied}
                     bookmarked={bookmarked}
                     onToggleBookmark={handleToggleBookmark}
+                    isDetailView={isDetailView}
                     t={t}
                 />
             </div>
@@ -368,9 +464,24 @@ const PostComponent = ({
 
             {showReportModal && (
                 <ReportModal
-                    postId={post.id}
+                    targetType="post"
+                    targetId={post.id}
                     author={authorName}
                     onClose={() => setShowReportModal(false)}
+                />
+            )}
+
+            {showDeleteConfirm && (
+                <DeletePostConfirmModal
+                    title={t("post.confirmDeleteTitle")}
+                    description={t("post.confirmDeleteDesc")}
+                    cancelLabel={t("common.cancel")}
+                    confirmLabel={t("post.delete")}
+                    onCancel={() => setShowDeleteConfirm(false)}
+                    onConfirm={() => {
+                        setShowDeleteConfirm(false);
+                        void handleDelete();
+                    }}
                 />
             )}
 

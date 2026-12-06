@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useCallback } from "react";
 import { useNavigate, useSearch } from "@tanstack/react-router";
+import { TabBar } from "@/shared/components/ui/TabBar";
 import {
     ShieldCheck,
     Flag,
@@ -33,7 +34,9 @@ import type {
 } from "@/shared/api/types";
 import { useAuthStore } from "@/features/auth";
 import { useDocumentTitle } from "@/shared/hooks/useDocumentTitle";
+import { useTranslation } from "@/shared/hooks/useTranslate";
 import { formatTimeAgo } from "@/shared/utils/formatTimeAgo";
+import { AppModal } from "@/shared/components/ui/AppModal";
 
 type AdminTab = "reports" | "feedback" | "users" | "communities" | "announcements";
 
@@ -46,17 +49,14 @@ interface AdminUserRow {
 }
 
 export function AdminDashboardPage() {
-    useDocumentTitle("Bảng điều khiển Quản trị — Ludon");
+    const { t } = useTranslation();
+    useDocumentTitle(t("admin.pageTitle"));
     const navigate = useNavigate();
     const searchParams = useSearch({ strict: false }) as { tab?: string };
     const user = useAuthStore((s) => s.user);
     const authLoading = useAuthStore((s) => s.loading);
 
-    const isAdmin = Boolean(
-        user?.role === "admin" ||
-        user?.email === "admin@ludon.com" ||
-        user?.username === "LudonAdmin"
-    );
+    const isAdmin = Boolean(user?.role === "admin");
 
     const initialTab: AdminTab =
         searchParams?.tab === "feedback" ||
@@ -67,6 +67,9 @@ export function AdminDashboardPage() {
             : "reports";
 
     const [activeTab, setActiveTab] = useState<AdminTab>(initialTab);
+    useEffect(() => {
+        setActiveTab(initialTab);
+    }, [initialTab]);
     const [globalMsg, setGlobalMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
     // 1. Reports
@@ -85,11 +88,17 @@ export function AdminDashboardPage() {
     // 3. Users
     const [users, setUsers] = useState<AdminUserRow[]>([]);
     const [loadingUsers, setLoadingUsers] = useState(false);
+    const [userSearch, setUserSearch] = useState("");
 
     // 4. Communities
     const [communities, setCommunities] = useState<CommunityDto[]>([]);
     const [loadingComms, setLoadingComms] = useState(false);
     const [commActionId, setCommActionId] = useState<string | null>(null);
+    const [pendingCommConfirm, setPendingCommConfirm] = useState<{
+        id: string;
+        name: string;
+        action: "suspend" | "archive";
+    } | null>(null);
 
     // 5. System Announcement
     const [annTitle, setAnnTitle] = useState("");
@@ -105,11 +114,11 @@ export function AdminDashboardPage() {
             );
             setReports(extractReportList(raw));
         } catch (err: unknown) {
-            setGlobalMsg({ type: "err", text: err instanceof Error ? err.message : "Không thể tải danh sách báo cáo." });
+            setGlobalMsg({ type: "err", text: err instanceof Error ? err.message : t("admin.errors.loadReports") });
         } finally {
             setLoadingReports(false);
         }
-    }, [reportFilter]);
+    }, [reportFilter, t]);
 
     const loadFeedbacks = useCallback(async () => {
         setLoadingFeedback(true);
@@ -121,11 +130,11 @@ export function AdminDashboardPage() {
             });
             setFeedbacks(Array.isArray(res?.data) ? res.data : []);
         } catch (err: unknown) {
-            setGlobalMsg({ type: "err", text: err instanceof Error ? err.message : "Không thể tải danh sách phản hồi." });
+            setGlobalMsg({ type: "err", text: err instanceof Error ? err.message : t("admin.errors.loadFeedback") });
         } finally {
             setLoadingFeedback(false);
         }
-    }, [feedbackStatusFilter]);
+    }, [feedbackStatusFilter, t]);
 
     const loadUsers = useCallback(async () => {
         setLoadingUsers(true);
@@ -138,11 +147,11 @@ export function AdminDashboardPage() {
                 : [];
             setUsers(list as AdminUserRow[]);
         } catch (err: unknown) {
-            setGlobalMsg({ type: "err", text: err instanceof Error ? err.message : "Không thể tải danh sách người dùng." });
+            setGlobalMsg({ type: "err", text: err instanceof Error ? err.message : t("admin.errors.loadUsers") });
         } finally {
             setLoadingUsers(false);
         }
-    }, []);
+    }, [t]);
 
     const loadCommunities = useCallback(async () => {
         setLoadingComms(true);
@@ -150,11 +159,11 @@ export function AdminDashboardPage() {
             const raw = await communitiesApi.getAll({ limit: 50 });
             setCommunities(extractCommunityList(raw));
         } catch (err: unknown) {
-            setGlobalMsg({ type: "err", text: err instanceof Error ? err.message : "Không thể tải danh sách cộng đồng." });
+            setGlobalMsg({ type: "err", text: err instanceof Error ? err.message : t("admin.errors.loadCommunities") });
         } finally {
             setLoadingComms(false);
         }
-    }, []);
+    }, [t]);
 
     useEffect(() => {
         if (!isAdmin) return;
@@ -177,9 +186,10 @@ export function AdminDashboardPage() {
         try {
             await reportsApi.resolve(id, { status });
             setReports((prev) => prev.map((r) => (r.id === id ? { ...r, status } : r)));
-            setGlobalMsg({ type: "ok", text: `Đã cập nhật báo cáo thành "${status}".` });
+            const statusLabel = t(`admin.reports.status.${status}`);
+            setGlobalMsg({ type: "ok", text: t("admin.reports.statusUpdated", { status: statusLabel }) });
         } catch (err: unknown) {
-            setGlobalMsg({ type: "err", text: err instanceof Error ? err.message : "Không thể xử lý báo cáo." });
+            setGlobalMsg({ type: "err", text: err instanceof Error ? err.message : t("admin.errors.resolveReport") });
         } finally {
             setResolvingId(null);
         }
@@ -195,9 +205,9 @@ export function AdminDashboardPage() {
                 ...(note !== undefined ? { adminNote: note } : {}),
             });
             setFeedbacks((prev) => prev.map((f) => (f.id === id ? updated : f)));
-            setGlobalMsg({ type: "ok", text: "Đã cập nhật trạng thái phản hồi." });
+            setGlobalMsg({ type: "ok", text: t("admin.feedback.statusUpdated") });
         } catch (err: unknown) {
-            setGlobalMsg({ type: "err", text: err instanceof Error ? err.message : "Không thể cập nhật phản hồi." });
+            setGlobalMsg({ type: "err", text: err instanceof Error ? err.message : t("admin.errors.updateFeedback") });
         } finally {
             setUpdatingFbId(null);
         }
@@ -210,10 +220,11 @@ export function AdminDashboardPage() {
             if (action === "suspend") await communitiesApi.suspend(id);
             if (action === "archive") await communitiesApi.archive(id);
             if (action === "reactivate") await communitiesApi.reactivate(id);
-            setGlobalMsg({ type: "ok", text: `Đã thực hiện thao tác "${action}" cho cộng đồng.` });
+            const actionLabel = t(`admin.communities.${action}`);
+            setGlobalMsg({ type: "ok", text: t("admin.communities.actionSuccess", { action: actionLabel }) });
             void loadCommunities();
         } catch (err: unknown) {
-            setGlobalMsg({ type: "err", text: err instanceof Error ? err.message : "Thao tác cộng đồng thất bại." });
+            setGlobalMsg({ type: "err", text: err instanceof Error ? err.message : t("admin.errors.communityAction") });
         } finally {
             setCommActionId(null);
         }
@@ -235,10 +246,10 @@ export function AdminDashboardPage() {
             setAnnLink("");
             setGlobalMsg({
                 type: "ok",
-                text: `Đã phát thông báo hệ thống thành công tới ${res?.deliveredCount ?? 0} người dùng!`,
+                text: t("admin.announcements.sentSuccess", { count: res?.deliveredCount ?? 0 }),
             });
         } catch (err: unknown) {
-            setGlobalMsg({ type: "err", text: err instanceof Error ? err.message : "Không thể gửi thông báo hệ thống." });
+            setGlobalMsg({ type: "err", text: err instanceof Error ? err.message : t("admin.errors.sendAnnouncement") });
         } finally {
             setSendingAnn(false);
         }
@@ -248,27 +259,27 @@ export function AdminDashboardPage() {
         return (
             <div className="max-w-lg mx-auto my-12 p-8 rounded-2xl bg-surface border border-border text-center space-y-4">
                 <WarningCircle className="size-10 text-rose-400 mx-auto" />
-                <h2 className="text-lg font-black text-text">Không có quyền truy cập (403)</h2>
+                <h2 className="text-lg font-black text-text">{t("admin.forbidden.title")}</h2>
                 <p className="text-xs text-text-muted">
-                    Trang này chỉ dành cho Quản trị viên hệ thống (ADMIN).
+                    {t("admin.forbidden.description")}
                 </p>
                 <button
                     type="button"
                     onClick={() => navigate({ to: "/" })}
                     className="px-5 py-2 rounded-xl bg-primary hover:bg-primary-hover text-white text-xs font-bold cursor-pointer"
                 >
-                    Về trang chủ
+                    {t("admin.forbidden.backHome")}
                 </button>
             </div>
         );
     }
 
     const tabs: Array<{ id: AdminTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
-        { id: "reports", label: "Báo cáo vi phạm", icon: Flag },
-        { id: "feedback", label: "Phản hồi & Bug", icon: Bug },
-        { id: "users", label: "Người dùng", icon: Users },
-        { id: "communities", label: "Cộng đồng", icon: Buildings },
-        { id: "announcements", label: "Thông báo hệ thống", icon: Megaphone },
+        { id: "reports", label: t("admin.tabs.reports"), icon: Flag },
+        { id: "feedback", label: t("admin.tabs.feedback"), icon: Bug },
+        { id: "users", label: t("admin.tabs.users"), icon: Users },
+        { id: "communities", label: t("admin.tabs.communities"), icon: Buildings },
+        { id: "announcements", label: t("admin.tabs.announcements"), icon: Megaphone },
     ];
 
     return (
@@ -278,39 +289,34 @@ export function AdminDashboardPage() {
                 <div>
                     <h1 className="text-xl font-black text-text flex items-center gap-2">
                         <ShieldCheck className="size-6 text-rose-400" />
-                        <span>Bảng điều khiển Quản trị (Admin)</span>
+                        <span>{t("admin.header.title")}</span>
                     </h1>
                     <p className="text-xs text-text-muted mt-0.5">
-                        Kiểm duyệt báo cáo, xử lý phản hồi người dùng, quản lý cộng đồng và phát thông báo toàn hệ thống.
+                        {t("admin.header.subtitle")}
                     </p>
                 </div>
             </div>
 
             {/* Navigation Tabs */}
-            <div className="flex items-center gap-1.5 flex-wrap">
-                {tabs.map((tab) => {
+            <TabBar<AdminTab>
+                items={tabs.map((tab) => {
                     const Icon = tab.icon;
-                    const active = activeTab === tab.id;
-                    return (
-                        <button
-                            key={tab.id}
-                            type="button"
-                            onClick={() => {
-                                setGlobalMsg(null);
-                                setActiveTab(tab.id);
-                            }}
-                            className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-colors cursor-pointer ${
-                                active
-                                    ? "bg-primary text-white shadow-sm"
-                                    : "bg-surface text-text-muted hover:text-text hover:bg-surface-hover"
-                            }`}
-                        >
-                            <Icon className="size-4" />
-                            <span>{tab.label}</span>
-                        </button>
-                    );
+                    return {
+                        id: tab.id,
+                        label: tab.label,
+                        icon: <Icon className="size-4" />,
+                    };
                 })}
-            </div>
+                value={activeTab}
+                onChange={(nextTab) => {
+                    setGlobalMsg(null);
+                    setActiveTab(nextTab);
+                }}
+                ariaLabel={t("admin.header.title")}
+                variant="segmented"
+                layout="wrap"
+                size="md"
+            />
 
             {globalMsg && (
                 <div
@@ -335,26 +341,29 @@ export function AdminDashboardPage() {
                 {activeTab === "reports" && (
                     <div className="space-y-4">
                         <div className="flex items-center justify-between flex-wrap gap-2">
-                            <h2 className="text-sm font-extrabold uppercase tracking-wider">Danh sách báo cáo ({reports.length})</h2>
+                            <h2 className="text-sm font-extrabold uppercase tracking-wider">
+                                {t("admin.reports.heading", { count: reports.length })}
+                            </h2>
                             <select
                                 value={reportFilter}
                                 onChange={(e) => setReportFilter(e.target.value)}
+                                aria-label={t("admin.reports.filterAria")}
                                 className="bg-surface-inner rounded-xl px-3 py-1.5 text-xs font-semibold text-text"
                             >
-                                <option value="pending">Chờ xử lý (Pending)</option>
-                                <option value="resolved">Đã xử lý (Resolved)</option>
-                                <option value="dismissed">Đã bỏ qua (Dismissed)</option>
-                                <option value="all">Tất cả</option>
+                                <option value="pending">{t("admin.reports.filterPending")}</option>
+                                <option value="resolved">{t("admin.reports.filterResolved")}</option>
+                                <option value="dismissed">{t("admin.reports.filterDismissed")}</option>
+                                <option value="all">{t("admin.reports.filterAll")}</option>
                             </select>
                         </div>
 
                         {loadingReports ? (
                             <div className="py-10 text-center text-xs text-text-muted">
                                 <CircleNotch className="size-5 animate-spin text-primary mx-auto mb-2" />
-                                Đang tải báo cáo...
+                                {t("admin.reports.loading")}
                             </div>
                         ) : reports.length === 0 ? (
-                            <p className="py-10 text-center text-xs text-text-muted">Không có báo cáo nào trong mục này.</p>
+                            <p className="py-10 text-center text-xs text-text-muted">{t("admin.reports.empty")}</p>
                         ) : (
                             <div className="space-y-3">
                                 {reports.map((r) => (
@@ -365,15 +374,15 @@ export function AdminDashboardPage() {
                                                     {r.targetType}
                                                 </span>
                                                 <span className="text-xs font-bold text-text truncate">
-                                                    Target: {r.targetId}
+                                                    {t("admin.reports.target", { id: r.targetId })}
                                                 </span>
                                                 <span className="px-2 py-0.5 rounded-full bg-surface text-[10px] font-bold text-text-muted">
-                                                    {r.status}
+                                                    {t(`admin.reports.status.${r.status}`, { defaultValue: r.status })}
                                                 </span>
                                             </div>
                                             <p className="text-xs text-text-muted">{r.reason}</p>
                                             {r.createdAt && (
-                                                <p className="text-[10px] text-text-faint">{formatTimeAgo(r.createdAt)}</p>
+                                                <p className="text-[10px] text-text-faint">{formatTimeAgo(r.createdAt, t)}</p>
                                             )}
                                         </div>
 
@@ -386,7 +395,7 @@ export function AdminDashboardPage() {
                                                     className="px-3 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-400 text-xs font-bold flex items-center gap-1 cursor-pointer"
                                                 >
                                                     <CheckCircle className="size-3.5" />
-                                                    <span>Xử lý</span>
+                                                    <span>{t("admin.reports.resolve")}</span>
                                                 </button>
                                                 <button
                                                     type="button"
@@ -395,7 +404,7 @@ export function AdminDashboardPage() {
                                                     className="px-3 py-1.5 rounded-lg bg-surface hover:bg-surface-hover text-text-muted text-xs font-bold flex items-center gap-1 cursor-pointer"
                                                 >
                                                     <XCircle className="size-3.5" />
-                                                    <span>Bỏ qua</span>
+                                                    <span>{t("admin.reports.dismiss")}</span>
                                                 </button>
                                             </div>
                                         )}
@@ -410,26 +419,29 @@ export function AdminDashboardPage() {
                 {activeTab === "feedback" && (
                     <div className="space-y-4">
                         <div className="flex items-center justify-between flex-wrap gap-2">
-                            <h2 className="text-sm font-extrabold uppercase tracking-wider">Phản hồi & Báo lỗi ({feedbacks.length})</h2>
+                            <h2 className="text-sm font-extrabold uppercase tracking-wider">
+                                {t("admin.feedback.heading", { count: feedbacks.length })}
+                            </h2>
                             <select
                                 value={feedbackStatusFilter}
                                 onChange={(e) => setFeedbackStatusFilter(e.target.value as "" | FeedbackStatus)}
+                                aria-label={t("admin.feedback.filterAria")}
                                 className="bg-surface-inner rounded-xl px-3 py-1.5 text-xs font-semibold text-text"
                             >
-                                <option value="">Tất cả trạng thái</option>
-                                <option value="open">Mới tiếp nhận (Open)</option>
-                                <option value="reviewed">Đang xem xét (Reviewed)</option>
-                                <option value="resolved">Đã xử lý (Resolved)</option>
+                                <option value="">{t("admin.feedback.filterAll")}</option>
+                                <option value="open">{t("admin.feedback.filterOpen")}</option>
+                                <option value="reviewed">{t("admin.feedback.filterReviewed")}</option>
+                                <option value="resolved">{t("admin.feedback.filterResolved")}</option>
                             </select>
                         </div>
 
                         {loadingFeedback ? (
                             <div className="py-10 text-center text-xs text-text-muted">
                                 <CircleNotch className="size-5 animate-spin text-primary mx-auto mb-2" />
-                                Đang tải phản hồi...
+                                {t("admin.feedback.loading")}
                             </div>
                         ) : feedbacks.length === 0 ? (
-                            <p className="py-10 text-center text-xs text-text-muted">Chưa có phản hồi nào.</p>
+                            <p className="py-10 text-center text-xs text-text-muted">{t("admin.feedback.empty")}</p>
                         ) : (
                             <div className="space-y-3">
                                 {feedbacks.map((fb) => (
@@ -448,7 +460,7 @@ export function AdminDashboardPage() {
                                                 <span className="text-xs font-bold text-text">{fb.title}</span>
                                             </div>
                                             <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-surface text-text-muted">
-                                                {fb.status}
+                                                {t(`admin.feedback.status.${fb.status}`, { defaultValue: fb.status })}
                                             </span>
                                         </div>
                                         <p className="text-xs text-text-muted whitespace-pre-wrap">{fb.description}</p>
@@ -459,7 +471,7 @@ export function AdminDashboardPage() {
                                                 onChange={(e) =>
                                                     setAdminNotes((prev) => ({ ...prev, [fb.id]: e.target.value }))
                                                 }
-                                                placeholder="Ghi chú phản hồi cho người gửi..."
+                                                placeholder={t("admin.feedback.notePlaceholder")}
                                                 className="flex-1 bg-surface rounded-lg px-3 py-1.5 text-xs text-text focus:outline-none focus:ring-1 focus:ring-primary"
                                             />
                                             <div className="flex items-center gap-1.5 shrink-0">
@@ -469,7 +481,7 @@ export function AdminDashboardPage() {
                                                     onClick={() => handleUpdateFeedback(fb.id, "reviewed")}
                                                     className="px-3 py-1.5 rounded-lg bg-amber-500/15 text-amber-400 text-xs font-bold cursor-pointer"
                                                 >
-                                                    Đang xem xét
+                                                    {t("admin.feedback.markReviewed")}
                                                 </button>
                                                 <button
                                                     type="button"
@@ -477,7 +489,7 @@ export function AdminDashboardPage() {
                                                     onClick={() => handleUpdateFeedback(fb.id, "resolved")}
                                                     className="px-3 py-1.5 rounded-lg bg-emerald-500/15 text-emerald-400 text-xs font-bold cursor-pointer"
                                                 >
-                                                    Đã xử lý
+                                                    {t("admin.feedback.markResolved")}
                                                 </button>
                                             </div>
                                         </div>
@@ -491,25 +503,45 @@ export function AdminDashboardPage() {
                 {/* TAB 3: USERS */}
                 {activeTab === "users" && (
                     <div className="space-y-4">
-                        <h2 className="text-sm font-extrabold uppercase tracking-wider">Danh sách tài khoản ({users.length})</h2>
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                            <h2 className="text-sm font-extrabold uppercase tracking-wider">
+                                {t("admin.users.heading", { count: users.length })}
+                            </h2>
+                            <input
+                                type="search"
+                                value={userSearch}
+                                onChange={(e) => setUserSearch(e.target.value)}
+                                placeholder={t("search.placeholder")}
+                                className="w-full sm:w-64 px-3 py-1.5 rounded-xl bg-surface-inner border border-border/60 text-xs text-text placeholder:text-text-faint focus:outline-none focus:border-primary"
+                            />
+                        </div>
                         {loadingUsers ? (
                             <div className="py-10 text-center text-xs text-text-muted">
                                 <CircleNotch className="size-5 animate-spin text-primary mx-auto mb-2" />
-                                Đang tải danh sách tài khoản...
+                                {t("admin.users.loading")}
                             </div>
                         ) : (
                             <div className="overflow-x-auto">
                                 <table className="w-full text-left text-xs">
                                     <thead className="border-b border-border/70 text-[11px] uppercase text-text-muted">
                                         <tr>
-                                            <th className="py-2.5 pr-4">Email</th>
-                                            <th className="py-2.5 pr-4">Vai trò</th>
-                                            <th className="py-2.5 pr-4">Xác minh Email</th>
-                                            <th className="py-2.5">Ngày tạo</th>
+                                            <th className="py-2.5 pr-4">{t("admin.users.colEmail")}</th>
+                                            <th className="py-2.5 pr-4">{t("admin.users.colRole")}</th>
+                                            <th className="py-2.5 pr-4">{t("admin.users.colEmailVerified")}</th>
+                                            <th className="py-2.5">{t("admin.users.colCreatedAt")}</th>
                                         </tr>
                                     </thead>
                                     <tbody className="divide-y divide-border/40">
-                                        {users.map((u) => (
+                                        {users
+                                            .filter((u) => {
+                                                const q = userSearch.trim().toLowerCase();
+                                                if (!q) return true;
+                                                return (
+                                                    u.email.toLowerCase().includes(q) ||
+                                                    u.role.toLowerCase().includes(q)
+                                                );
+                                            })
+                                            .map((u) => (
                                             <tr key={u.id} className="hover:bg-surface-inner/60">
                                                 <td className="py-2.5 pr-4 font-semibold text-text">{u.email}</td>
                                                 <td className="py-2.5 pr-4">
@@ -525,9 +557,9 @@ export function AdminDashboardPage() {
                                                 </td>
                                                 <td className="py-2.5 pr-4">
                                                     {u.emailVerifiedAt ? (
-                                                        <span className="text-emerald-400 font-semibold">Đã xác minh</span>
+                                                        <span className="text-emerald-400 font-semibold">{t("admin.users.verified")}</span>
                                                     ) : (
-                                                        <span className="text-amber-400 font-semibold">Chưa xác minh</span>
+                                                        <span className="text-amber-400 font-semibold">{t("admin.users.unverified")}</span>
                                                     )}
                                                 </td>
                                                 <td className="py-2.5 text-text-muted">
@@ -545,38 +577,55 @@ export function AdminDashboardPage() {
                 {/* TAB 4: COMMUNITIES */}
                 {activeTab === "communities" && (
                     <div className="space-y-4">
-                        <h2 className="text-sm font-extrabold uppercase tracking-wider">Quản lý cộng đồng ({communities.length})</h2>
+                        <h2 className="text-sm font-extrabold uppercase tracking-wider">
+                            {t("admin.communities.heading", { count: communities.length })}
+                        </h2>
                         {loadingComms ? (
                             <div className="py-10 text-center text-xs text-text-muted">
                                 <CircleNotch className="size-5 animate-spin text-primary mx-auto mb-2" />
-                                Đang tải cộng đồng...
+                                {t("admin.communities.loading")}
                             </div>
                         ) : (
                             <div className="space-y-2.5">
-                                {communities.map((c) => (
+                                {communities.map((c) => {
+                                    const statusVal: string = (c as CommunityDto & { status?: string }).status || "active";
+                                    return (
                                     <div key={c.id} className="p-3.5 rounded-xl bg-surface-inner flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                                         <div className="min-w-0">
-                                            <p className="text-xs font-bold text-text truncate">{c.name}</p>
-                                            <p className="text-[11px] text-text-muted truncate">{c.description || "Không có mô tả"}</p>
+                                            <div className="flex items-center gap-2">
+                                                <p className="text-xs font-bold text-text truncate">{c.name}</p>
+                                                <span
+                                                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                                                        statusVal === "suspended"
+                                                            ? "bg-amber-500/15 text-amber-400"
+                                                            : statusVal === "archived"
+                                                            ? "bg-surface text-text-muted"
+                                                            : "bg-emerald-500/15 text-emerald-400"
+                                                    }`}
+                                                >
+                                                    {statusVal}
+                                                </span>
+                                            </div>
+                                            <p className="text-[11px] text-text-muted truncate">{c.description || t("admin.communities.noDescription")}</p>
                                         </div>
                                         <div className="flex items-center gap-1.5 shrink-0">
                                             <button
                                                 type="button"
                                                 disabled={commActionId === c.id}
-                                                onClick={() => handleCommunityAction(c.id, "suspend")}
+                                                onClick={() => setPendingCommConfirm({ id: c.id, name: c.name, action: "suspend" })}
                                                 className="px-2.5 py-1.5 rounded-lg bg-amber-500/15 text-amber-400 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
                                             >
                                                 <PauseCircle className="size-3.5" />
-                                                <span>Tạm ngưng</span>
+                                                <span>{t("admin.communities.suspend")}</span>
                                             </button>
                                             <button
                                                 type="button"
                                                 disabled={commActionId === c.id}
-                                                onClick={() => handleCommunityAction(c.id, "archive")}
+                                                onClick={() => setPendingCommConfirm({ id: c.id, name: c.name, action: "archive" })}
                                                 className="px-2.5 py-1.5 rounded-lg bg-surface text-text-muted text-[11px] font-bold flex items-center gap-1 cursor-pointer"
                                             >
                                                 <Archive className="size-3.5" />
-                                                <span>Lưu trữ</span>
+                                                <span>{t("admin.communities.archive")}</span>
                                             </button>
                                             <button
                                                 type="button"
@@ -585,55 +634,91 @@ export function AdminDashboardPage() {
                                                 className="px-2.5 py-1.5 rounded-lg bg-emerald-500/15 text-emerald-400 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
                                             >
                                                 <PlayCircle className="size-3.5" />
-                                                <span>Kích hoạt lại</span>
+                                                <span>{t("admin.communities.reactivate")}</span>
                                             </button>
                                         </div>
                                     </div>
-                                ))}
+                                    );
+                                })}
                             </div>
                         )}
                     </div>
                 )}
 
+                {pendingCommConfirm && (
+                    <AppModal
+                        isOpen={true}
+                        onClose={() => setPendingCommConfirm(null)}
+                        title={t(`admin.communities.${pendingCommConfirm.action}`)}
+                        maxWidth="sm"
+                    >
+                        <div className="space-y-4">
+                            <p className="text-xs text-text-muted">
+                                {t(`admin.communities.${pendingCommConfirm.action}`)}: <strong className="text-text">{pendingCommConfirm.name}</strong>
+                            </p>
+                            <div className="flex justify-end gap-2">
+                                <button
+                                    type="button"
+                                    onClick={() => setPendingCommConfirm(null)}
+                                    className="px-3.5 py-1.5 rounded-lg bg-surface-inner text-xs font-bold text-text-muted hover:text-text cursor-pointer"
+                                >
+                                    {t("common.cancel")}
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        const target = pendingCommConfirm;
+                                        setPendingCommConfirm(null);
+                                        void handleCommunityAction(target.id, target.action);
+                                    }}
+                                    className="px-3.5 py-1.5 rounded-lg bg-amber-500 text-white text-xs font-bold hover:bg-amber-600 cursor-pointer"
+                                >
+                                    {t("common.confirm")}
+                                </button>
+                            </div>
+                        </div>
+                    </AppModal>
+                )}
+
                 {/* TAB 5: SYSTEM ANNOUNCEMENTS */}
                 {activeTab === "announcements" && (
                     <form onSubmit={handleSendAnnouncement} className="space-y-4 max-w-2xl">
-                        <h2 className="text-sm font-extrabold uppercase tracking-wider">Phát thông báo toàn hệ thống</h2>
+                        <h2 className="text-sm font-extrabold uppercase tracking-wider">{t("admin.announcements.heading")}</h2>
                         <p className="text-xs text-text-muted">
-                            Thông báo sẽ được lưu vào hộp thư thông báo và đẩy realtime qua Socket.IO đến toàn bộ người dùng Ludon.
+                            {t("admin.announcements.description")}
                         </p>
 
                         <div className="space-y-1">
-                            <label className="text-xs font-bold block">Tiêu đề thông báo *</label>
+                            <label className="text-xs font-bold block">{t("admin.announcements.titleLabel")}</label>
                             <input
                                 type="text"
                                 required
                                 value={annTitle}
                                 onChange={(e) => setAnnTitle(e.target.value)}
-                                placeholder="VD: Cập nhật tính năng Tìm đội & Tin nhắn trực tiếp!"
+                                placeholder={t("admin.announcements.titlePlaceholder")}
                                 className="w-full bg-surface-inner rounded-xl px-4 py-2.5 text-xs text-text focus:outline-none focus:ring-1 focus:ring-primary"
                             />
                         </div>
 
                         <div className="space-y-1">
-                            <label className="text-xs font-bold block">Nội dung *</label>
+                            <label className="text-xs font-bold block">{t("admin.announcements.contentLabel")}</label>
                             <textarea
                                 rows={4}
                                 required
                                 value={annContent}
                                 onChange={(e) => setAnnContent(e.target.value)}
-                                placeholder="Nội dung chi tiết thông báo..."
+                                placeholder={t("admin.announcements.contentPlaceholder")}
                                 className="w-full bg-surface-inner rounded-xl p-4 text-xs text-text focus:outline-none focus:ring-1 focus:ring-primary resize-y"
                             />
                         </div>
 
                         <div className="space-y-1">
-                            <label className="text-xs font-bold block">Đường dẫn đích (tuỳ chọn)</label>
+                            <label className="text-xs font-bold block">{t("admin.announcements.linkLabel")}</label>
                             <input
                                 type="text"
                                 value={annLink}
                                 onChange={(e) => setAnnLink(e.target.value)}
-                                placeholder="VD: /squad hoặc /messages"
+                                placeholder={t("admin.announcements.linkPlaceholder")}
                                 className="w-full bg-surface-inner rounded-xl px-4 py-2.5 text-xs text-text focus:outline-none focus:ring-1 focus:ring-primary"
                             />
                         </div>
@@ -648,7 +733,7 @@ export function AdminDashboardPage() {
                             ) : (
                                 <PaperPlaneRight className="size-4" />
                             )}
-                            <span>Phát thông báo ngay</span>
+                            <span>{t("admin.announcements.sendButton")}</span>
                         </button>
                     </form>
                 )}

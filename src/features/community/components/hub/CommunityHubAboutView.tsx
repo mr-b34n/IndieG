@@ -2,115 +2,66 @@ import { useMemo } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useTranslation } from "@/shared/hooks/useTranslate";
 import { AppIcon as FontAwesomeIcon } from "@/shared/components/ui/Icon";
-import { Shield as faShieldHalved, Info as faCircleInfo, FileText as faFileLines, Link as faLink, Globe as faGlobe, GameController as faGamepad, ArrowSquareOut as faArrowUpRightFromSquare } from "@phosphor-icons/react";
+import { Shield as faShieldHalved, Info as faCircleInfo, FileText as faFileLines, Link as faLink, GameController as faGamepad, ArrowSquareOut as faArrowUpRightFromSquare } from "@phosphor-icons/react";
+import { parseCommunityRules } from "../../utils/communityHelpers";
 
 interface CommunityHubAboutViewProps {
     viewType: "rules" | "about" | "wiki" | "links";
     communityName: string;
     description: string;
-    customRules?: string;
-    isVi: boolean;
+    customRules?: string | Array<{ id?: string; num?: string; title?: string; text?: string; description?: string } | string>;
     gameSlug?: string;
     gameName?: string;
 }
+
+const DEFAULT_RULE_KEYS = [
+    { num: "01", titleKey: "hub.aboutDefaultRule1Title", descKey: "hub.aboutDefaultRule1Desc" },
+    { num: "02", titleKey: "hub.aboutDefaultRule2Title", descKey: "hub.aboutDefaultRule2Desc" },
+    { num: "03", titleKey: "hub.aboutDefaultRule3Title", descKey: "hub.aboutDefaultRule3Desc" },
+    { num: "04", titleKey: "hub.aboutDefaultRule4Title", descKey: "hub.aboutDefaultRule4Desc" },
+] as const;
 
 export const CommunityHubAboutView = ({
     viewType,
     communityName,
     description,
     customRules,
-    isVi,
     gameSlug,
     gameName,
 }: CommunityHubAboutViewProps) => {
     const { t } = useTranslation();
     const navigate = useNavigate();
 
-    const defaultRules = [
-        {
-            num: "01",
-            titleVi: "Tôn trọng và lịch sự",
-            titleEn: "Respect & Civility",
-            descVi: "Không xúc phạm, quấy rối, phân biệt đối xử hoặc sử dụng ngôn từ kích động thù địch đối với bất kỳ thành viên nào.",
-            descEn: "Treat everyone with respect. No harassment, hate speech, trolling, or toxic behavior.",
-        },
-        {
-            num: "02",
-            titleVi: "Đăng bài đúng chủ đề & danh mục",
-            titleEn: "Post in Relevant Categories",
-            descVi: "Hãy chọn đúng loại bài (Hỏi đáp, Hướng dẫn, Showcase...) và tránh spam nhiều bài liên tiếp có nội dung tương tự.",
-            descEn: "Use appropriate tags and post types. Avoid repetitive spam and low-effort posts.",
-        },
-        {
-            num: "03",
-            titleVi: "Không chia sẻ hack, cheat & phần mềm độc hại",
-            titleEn: "No Hacks, Cheats or Malware",
-            descVi: "Nghiêm cấm chia sẻ phần mềm gian lận, hack tool, cracked game có kèm mã độc hoặc vi phạm điều khoản dịch vụ.",
-            descEn: "Do not share cheats, piracy links, malware, or exploits.",
-        },
-        {
-            num: "04",
-            titleVi: "Cảnh báo Spoiler & nội dung 18+",
-            titleEn: "Spoiler & NSFW Tags",
-            descVi: "Sử dụng tag cảnh báo Spoiler cho cốt truyện mới và tuân thủ quy định độ tuổi của cộng đồng.",
-            descEn: "Mark spoilers properly and adhere to community rating guidelines.",
-        },
-    ];
-
     const displayRules = useMemo(() => {
-        if (!customRules) return defaultRules;
-        try {
-            const parsed = JSON.parse(customRules);
-            if (Array.isArray(parsed) && parsed.length > 0) {
-                return parsed.map((item, idx) => ({
-                    num: String(idx + 1).padStart(2, "0"),
-                    titleVi: item.title || item.titleVi || `Quy tắc ${idx + 1}`,
-                    titleEn: item.title || item.titleEn || `Rule ${idx + 1}`,
-                    descVi: item.description || item.descVi || item.desc || "",
-                    descEn: item.description || item.descEn || item.desc || "",
-                }));
-            }
-        } catch {
-            // Fallback to default
+        const parsed = parseCommunityRules(customRules);
+        if (parsed && parsed.length > 0) {
+            return parsed.map((item, idx) => ({
+                num: String(idx + 1).padStart(2, "0"),
+                title: item.title,
+                desc: item.description,
+            }));
         }
-        return defaultRules;
-    }, [customRules]);
+        return DEFAULT_RULE_KEYS.map((r) => ({
+            num: r.num,
+            title: t(r.titleKey),
+            desc: t(r.descKey),
+        }));
+    }, [customRules, t]);
 
     const wikiArticles: Array<{ title: string; reads?: string; updated?: string }> = [];
-
 
     const links = [
         ...(gameSlug
             ? [
                   {
-                      title: isVi ? "Trang Game trên Ludon" : "Ludon Game Page",
-                      desc: isVi
-                          ? `Xem chi tiết cấu hình, cẩm nang, đánh giá của ${gameName || communityName}`
-                          : `View specs, guides and reviews on Ludon`,
+                      title: t("hub.ludonGamePage"),
+                      desc: t("hub.ludonGamePageDesc", { name: gameName || communityName }),
                       url: `/game/${gameSlug}`,
                       icon: faGamepad,
                       isInternal: true,
                   },
               ]
             : []),
-        {
-            title: "Official Game Website",
-            desc: "Trang chủ chính thức của nhà phát triển",
-            url: "#",
-            icon: faGlobe,
-        },
-        {
-            title: "Steam Community Hub",
-            desc: "Trung tâm cộng đồng Steam & Workshop",
-            url: "#",
-            icon: faGamepad,
-        },
-        {
-            title: "Official Discord Server",
-            desc: "Kênh Discord toàn cầu để tìm đồng đội",
-            url: "#",
-            icon: faLink,
-        },
     ];
 
     if (viewType === "rules") {
@@ -121,7 +72,7 @@ export const CommunityHubAboutView = ({
                         <FontAwesomeIcon icon={faShieldHalved} />
                     </div>
                     <div>
-                        <h2 className="font-extrabold text-sm text-text">{isVi ? `Nội Quy Cộng Đồng ${communityName}` : `${communityName} Community Rules`}</h2>
+                        <h2 className="font-extrabold text-sm text-text">{t("hub.rulesTitle", { name: communityName })}</h2>
                         <p className="text-xs text-text-muted">{t('hub.communityhubaboutview_5')}</p>
                     </div>
                 </div>
@@ -131,8 +82,8 @@ export const CommunityHubAboutView = ({
                         <div key={r.num} className="p-4 rounded-[4px] bg-surface/70 border border-divider-primary/60 flex items-start gap-4">
                             <span className="font-mono font-black text-primary text-base shrink-0 pt-0.5">{r.num}</span>
                             <div className="flex flex-col gap-1">
-                                <h3 className="font-bold text-xs sm:text-sm text-text">{isVi ? r.titleVi : r.titleEn}</h3>
-                                <p className="text-xs text-text-muted leading-relaxed">{isVi ? r.descVi : r.descEn}</p>
+                                <h3 className="font-bold text-xs sm:text-sm text-text">{r.title}</h3>
+                                <p className="text-xs text-text-muted leading-relaxed">{r.desc}</p>
                             </div>
                         </div>
                     ))}
@@ -149,7 +100,7 @@ export const CommunityHubAboutView = ({
                         <FontAwesomeIcon icon={faFileLines} />
                     </div>
                     <div>
-                        <h2 className="font-extrabold text-sm text-text">{isVi ? `Tài Liệu & Wiki ${communityName}` : `${communityName} Community Wiki`}</h2>
+                        <h2 className="font-extrabold text-sm text-text">{t("hub.wikiTitle", { name: communityName })}</h2>
                         <p className="text-xs text-text-muted">{t('hub.communityhubaboutview_6')}</p>
                     </div>
                 </div>
@@ -157,8 +108,8 @@ export const CommunityHubAboutView = ({
                 {wikiArticles.length === 0 ? (
                     <div className="py-12 px-4 flex flex-col items-center justify-center text-center text-text-muted">
                         <FontAwesomeIcon icon={faFileLines} className="text-2xl text-text-faint/60 mb-2" />
-                        <p className="text-xs font-semibold text-text">{isVi ? "Chưa có tài liệu wiki nào" : "No wiki articles yet"}</p>
-                        <p className="text-[11px] text-text-faint mt-1">{isVi ? "Tài liệu cộng đồng sẽ được cập nhật tại đây." : "Community documentation will be published here."}</p>
+                        <p className="text-xs font-semibold text-text">{t("hub.noWikiTitle")}</p>
+                        <p className="text-[11px] text-text-faint mt-1">{t("hub.noWikiDesc")}</p>
                     </div>
                 ) : (
                     <div className="flex flex-col divide-y divide-divider-primary/40">
@@ -193,6 +144,11 @@ export const CommunityHubAboutView = ({
                     </div>
                 </div>
 
+                {links.length === 0 ? (
+                    <div className="py-12 px-4 text-center bg-surface-inner/40 rounded-[6px] border border-divider-primary/40 text-xs text-text-muted">
+                        {t("hub.noLinksConfigured", { defaultValue: "Chưa có liên kết cộng đồng nào được cấu hình." })}
+                    </div>
+                ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     {links.map((link, idx) => (
                         <div
@@ -201,7 +157,7 @@ export const CommunityHubAboutView = ({
                                 if (link.isInternal && link.url) {
                                     navigate({ to: link.url as string });
                                 } else if (link.url && link.url !== "#") {
-                                    window.open(link.url, "_blank");
+                                    window.open(link.url, "_blank", "noopener,noreferrer");
                                 }
                             }}
                             className={`p-3.5 rounded-[4px] border transition-all flex items-center justify-between gap-3 group cursor-pointer ${
@@ -229,6 +185,7 @@ export const CommunityHubAboutView = ({
                         </div>
                     ))}
                 </div>
+                )}
             </div>
         );
     }
@@ -241,7 +198,7 @@ export const CommunityHubAboutView = ({
                     <FontAwesomeIcon icon={faCircleInfo} />
                 </div>
                 <div>
-                    <h2 className="font-extrabold text-sm text-text">{isVi ? `Về Cộng Đồng ${communityName}` : `About ${communityName}`}</h2>
+                    <h2 className="font-extrabold text-sm text-text">{t("hub.aboutTitle", { name: communityName })}</h2>
                     <p className="text-xs text-text-muted">{t('hub.communityhubaboutview_9')}</p>
                 </div>
             </div>

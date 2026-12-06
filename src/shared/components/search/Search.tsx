@@ -1,10 +1,9 @@
 import { useState, useRef, useEffect, useMemo } from "react";
-import { useNavigate } from "@tanstack/react-router";
+import { useLocation, useNavigate, useSearch } from "@tanstack/react-router";
 import { AppIcon as FontAwesomeIcon } from "@/shared/components/ui/Icon";
-import { MagnifyingGlass as faMagnifyingGlass, X as faXmark, Users as faUsers, FileText as faFileLines, ArrowRight as faArrowRight, ClockCounterClockwise as faHistory, Trash as faTrash, User as faUser } from "@phosphor-icons/react";
+import { MagnifyingGlass as faMagnifyingGlass, X as faXmark, Users as faUsers, FileText as faFileLines, ArrowRight as faArrowRight, ClockCounterClockwise as faHistory, Trash as faTrash, User as faUser, GameController as faGamepad } from "@phosphor-icons/react";
 import { useTranslation } from "@/shared/hooks/useTranslate";
 import { useDebounce } from "@/shared/hooks/useDebounce";
-import { useKeyboardShortcut } from "@/shared/hooks/useKeyboardShortcut.ts";
 import { useRegisterOverlay } from "@/shared/utils/overlayManager";
 import { usePostsStore } from "@/features/post";
 import { useCommunitiesStore } from "@/features/community";
@@ -13,8 +12,10 @@ import { fetchSearchResults } from "@/features/search/api/searchApi";
 import { formatCompactNumber } from "@/features/community/constants";
 import { type SearchResults } from "@/features/search/types";
 import { UserAvatar } from "@/shared/components/ui/UserAvatar";
+import { DEFAULT_GAME_LOGO } from "@/shared/constants/images";
 
 const RECENT_SEARCHES_KEY = "gamerhub_recent_searches";
+const MAX_QUERY_LENGTH = 100;
 
 export interface SearchProps {
     autoFocus?: boolean;
@@ -24,12 +25,30 @@ export interface SearchProps {
 export const Search = ({ autoFocus = false, onCloseMobile }: SearchProps = {}) => {
     const { t } = useTranslation();
     const navigate = useNavigate();
+    const { pathname } = useLocation();
+    const searchParams = useSearch({ strict: false }) as { q?: string };
+    const urlQuery = pathname === "/search" && typeof searchParams.q === "string" ? searchParams.q : "";
+
     const [focused, setFocused] = useState(autoFocus);
-    const [value, setValue] = useState("");
+    const [value, setValue] = useState(urlQuery);
+    const routeSyncKey = pathname === "/search" ? urlQuery : null;
+    const [prevRouteSyncKey, setPrevRouteSyncKey] = useState<string | null>(routeSyncKey);
+    if (routeSyncKey !== prevRouteSyncKey) {
+        setPrevRouteSyncKey(routeSyncKey);
+        if (routeSyncKey !== null) {
+            setValue(routeSyncKey);
+        }
+    }
+
     const [recentSearches, setRecentSearches] = useState<string[]>(() => {
         try {
             const saved = localStorage.getItem(RECENT_SEARCHES_KEY);
-            if (saved) return JSON.parse(saved);
+            if (saved) {
+                const parsed: unknown = JSON.parse(saved);
+                if (Array.isArray(parsed)) {
+                    return parsed.filter((item): item is string => typeof item === "string" && item.trim().length > 0);
+                }
+            }
         } catch {
             // ignore
         }
@@ -44,18 +63,13 @@ export const Search = ({ autoFocus = false, onCloseMobile }: SearchProps = {}) =
         }
     }, [autoFocus]);
 
-    useKeyboardShortcut(["/"], () => {
-        if (inputRef.current) {
-            inputRef.current.focus();
-        }
-    });
-
     useRegisterOverlay({
         id: "global-search-dropdown",
         isOpen: focused,
         onClose: () => {
             setFocused(false);
             inputRef.current?.blur();
+            onCloseMobile?.();
         },
         priority: 70,
     });
@@ -63,6 +77,20 @@ export const Search = ({ autoFocus = false, onCloseMobile }: SearchProps = {}) =
     // Data stores (atomic selectors)
     const posts = usePostsStore((state) => state.posts);
     const communities = useCommunitiesStore((state) => state.communities);
+    const contextRef = useRef({ posts, communities });
+    const blurTimeoutRef = useRef<number | null>(null);
+
+    useEffect(() => {
+        contextRef.current = { posts, communities };
+    }, [posts, communities]);
+
+    useEffect(() => {
+        return () => {
+            if (blurTimeoutRef.current !== null) {
+                window.clearTimeout(blurTimeoutRef.current);
+            }
+        };
+    }, []);
 
     const saveRecentSearch = (query: string) => {
         const clean = query.trim();
@@ -107,6 +135,7 @@ export const Search = ({ autoFocus = false, onCloseMobile }: SearchProps = {}) =
     const [isSearching, setIsSearching] = useState(false);
 
     useEffect(() => {
+        if (!focused) return;
         const clean = debouncedValue.trim();
         if (clean.length < 2) {
             void Promise.resolve().then(() => {
@@ -121,7 +150,7 @@ export const Search = ({ autoFocus = false, onCloseMobile }: SearchProps = {}) =
             .then(() => {
                 if (!isMounted) return null;
                 setIsSearching(true);
-                return fetchSearchResults(clean, "all", 1, 5, { posts, communities });
+                return fetchSearchResults(clean, "all", 1, 5, contextRef.current);
             })
             .then((res) => {
                 if (isMounted && res) {
@@ -145,12 +174,14 @@ export const Search = ({ autoFocus = false, onCloseMobile }: SearchProps = {}) =
         return () => {
             isMounted = false;
         };
-    }, [debouncedValue, posts, communities]);
+    }, [focused, debouncedValue]);
 
     const searchResults = liveResults || clientResults;
+    const trimmedValue = value.trim();
+    const isDebouncePending = trimmedValue.length >= 2 && trimmedValue !== debouncedValue.trim();
 
     const handleExecuteSearch = (queryToSearch?: string) => {
-        const query = (queryToSearch !== undefined ? queryToSearch : value).trim();
+        const query = (queryToSearch !== undefined ? queryToSearch : value).trim().slice(0, MAX_QUERY_LENGTH);
         if (!query) return;
 
         saveRecentSearch(query);
@@ -199,12 +230,26 @@ export const Search = ({ autoFocus = false, onCloseMobile }: SearchProps = {}) =
                     id="global-search-input"
                     ref={inputRef}
                     type="text"
+                    maxLength={MAX_QUERY_LENGTH}
                     value={value}
-                    onChange={(e) => setValue(e.target.value)}
-                    onFocus={() => setFocused(true)}
+                    onChange={(e) => {
+                        const nextVal = e.target.value;
+                        setValue(nextVal);
+                        if (nextVal.trim().length < 2) {
+                            setLiveResults(null);
+                            setIsSearching(false);
+                        }
+                    }}
+                    onFocus={() => {
+                        if (blurTimeoutRef.current !== null) {
+                            window.clearTimeout(blurTimeoutRef.current);
+                            blurTimeoutRef.current = null;
+                        }
+                        setFocused(true);
+                    }}
                     onBlur={() => {
                         // Delay blur to allow clicks on dropdown items
-                        setTimeout(() => setFocused(false), 200);
+                        blurTimeoutRef.current = window.setTimeout(() => setFocused(false), 200);
                     }}
                     onKeyDown={handleKeyDown}
                     placeholder={t("search.placeholder", { defaultValue: "Tìm kiếm game, cộng đồng, bài viết..." })}
@@ -222,9 +267,12 @@ export const Search = ({ autoFocus = false, onCloseMobile }: SearchProps = {}) =
                 {value && (
                     <button
                         type="button"
+                        aria-label={t("common.close", { defaultValue: "Clear search" })}
                         onClick={(e) => {
                             e.stopPropagation();
                             setValue("");
+                            setLiveResults(null);
+                            setIsSearching(false);
                             inputRef.current?.focus();
                         }}
                         className="shrink-0 w-4 h-4 flex items-center justify-center rounded-full text-text-faint hover:text-text transition-colors text-xs cursor-pointer"
@@ -246,19 +294,67 @@ export const Search = ({ autoFocus = false, onCloseMobile }: SearchProps = {}) =
                     {/* Dropdown Body Box */}
                     <div className="w-full bg-surface border border-border rounded-2xl shadow-2xl max-h-[75vh] overflow-y-auto animate-dropdown">
                         {/* Scenario A: Live search results when typing */}
-                        {value.trim() ? (
+                        {trimmedValue ? (
                             <div className="flex flex-col py-2">
-                                {isSearching ? (
+                                {trimmedValue.length < 2 ? (
+                                    <div className="p-6 text-center text-xs text-text-faint">
+                                        {t("search.queryTooShort")}
+                                    </div>
+                                ) : isSearching || isDebouncePending ? (
                                     <div className="flex items-center justify-center p-6 text-primary gap-2 font-bold text-xs">
                                         <span className="w-3.5 h-3.5 rounded-full border-2 border-primary border-t-transparent animate-spin" />
                                         <span>{t("search.searching", { defaultValue: "Đang tìm kiếm..." })}</span>
                                     </div>
                                 ) : searchResults.totalCount === 0 ? (
                                     <div className="p-6 text-center text-xs text-text-faint">
-                                        {t("search.noResultsFor", { value, defaultValue: `Không tìm thấy kết quả phù hợp cho "${value}"` })}
+                                        {t("search.noResultsFor", { value: trimmedValue, defaultValue: `Không tìm thấy kết quả phù hợp cho "${trimmedValue}"` })}
                                     </div>
                                 ) : (
                                     <>
+                                        {/* Games preview */}
+                                        {(searchResults.games || []).length > 0 && (
+                                            <div className="flex flex-col border-b border-border/40 pb-2 mb-2">
+                                                <p className="px-4 pt-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-text-faint flex items-center gap-1.5">
+                                                    <FontAwesomeIcon icon={faGamepad} className="text-primary" />
+                                                    <span>{t("search.gamesTitle")} ({(searchResults.games || []).length})</span>
+                                                </p>
+                                                {searchResults.games.slice(0, 3).map((game) => (
+                                                    <button
+                                                        key={game.id}
+                                                        type="button"
+                                                        onClick={() => {
+                                                            saveRecentSearch(game.name);
+                                                            setFocused(false);
+                                                            onCloseMobile?.();
+                                                            navigate({ to: "/game/$gameSlug", params: { gameSlug: game.slug } });
+                                                        }}
+                                                        className="flex items-center gap-3 px-4 py-2 hover:bg-surface-hover text-left transition-colors cursor-pointer"
+                                                    >
+                                                        <img
+                                                            src={game.headerImage || game.bannerUrl || game.capsuleImage || game.logoUrl || DEFAULT_GAME_LOGO}
+                                                            alt={game.name}
+                                                            referrerPolicy="no-referrer"
+                                                            onError={(e) => {
+                                                                e.currentTarget.onerror = null;
+                                                                e.currentTarget.src = DEFAULT_GAME_LOGO;
+                                                            }}
+                                                            className="w-10 h-6 rounded-md object-cover shrink-0 bg-surface-inner"
+                                                        />
+                                                        <div className="flex flex-col min-w-0">
+                                                            <span className="text-xs font-bold text-text truncate">
+                                                                {game.name}
+                                                            </span>
+                                                            {(game.genres?.length || game.developer) && (
+                                                                <span className="text-[10px] text-text-muted truncate">
+                                                                    {game.genres?.slice(0, 2).join(", ") || game.developer}
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                    </button>
+                                                ))}
+                                            </div>
+                                        )}
+
                                         {/* Communities preview */}
                                         {(searchResults.communities || []).length > 0 && (
                                             <div className="flex flex-col border-b border-border/40 pb-2 mb-2">
@@ -269,9 +365,11 @@ export const Search = ({ autoFocus = false, onCloseMobile }: SearchProps = {}) =
                                                 {searchResults.communities.slice(0, 3).map((comm) => (
                                                     <button
                                                         key={comm.id}
+                                                        type="button"
                                                         onClick={() => {
                                                             saveRecentSearch(comm.name);
                                                             setFocused(false);
+                                                            onCloseMobile?.();
                                                             navigate({ to: "/community/$communityId", params: { communityId: String(comm.id) } });
                                                         }}
                                                         className="flex items-center gap-3 px-4 py-2 hover:bg-surface-hover text-left transition-colors cursor-pointer"
@@ -307,9 +405,11 @@ export const Search = ({ autoFocus = false, onCloseMobile }: SearchProps = {}) =
                                                     return (
                                                         <button
                                                             key={u.id}
+                                                            type="button"
                                                             onClick={() => {
                                                                 saveRecentSearch(u.name);
                                                                 setFocused(false);
+                                                                onCloseMobile?.();
                                                                 navigate({ to: "/profile/$userId", params: { userId: profileParam } });
                                                             }}
                                                             className="flex items-center gap-3 px-4 py-2 hover:bg-surface-hover text-left transition-colors cursor-pointer"
@@ -347,9 +447,11 @@ export const Search = ({ autoFocus = false, onCloseMobile }: SearchProps = {}) =
                                                     return (
                                                         <button
                                                             key={post.id}
+                                                            type="button"
                                                             onClick={() => {
                                                                 saveRecentSearch(post.title || post.content.slice(0, 20));
                                                                 setFocused(false);
+                                                                onCloseMobile?.();
                                                                 navigate({ to: "/post/$postId", params: { postId: String(post.id) } });
                                                             }}
                                                             className="flex flex-col gap-0.5 px-4 py-2 hover:bg-surface-hover text-left transition-colors cursor-pointer"
@@ -374,7 +476,7 @@ export const Search = ({ autoFocus = false, onCloseMobile }: SearchProps = {}) =
                                             onClick={() => handleExecuteSearch()}
                                             className="flex items-center justify-between px-4 py-3 bg-primary/10 hover:bg-primary/20 text-primary font-bold text-xs transition-colors cursor-pointer border-t border-border/40"
                                         >
-                                            <span>{t("search.viewAllResultsFor", { count: searchResults.totalCount, value, defaultValue: `Xem tất cả ${searchResults.totalCount} kết quả cho "${value}"` })}</span>
+                                            <span>{t("search.viewAllResultsFor", { count: searchResults.totalCount, value: trimmedValue, defaultValue: `Xem tất cả ${searchResults.totalCount} kết quả cho "${trimmedValue}"` })}</span>
                                             <FontAwesomeIcon icon={faArrowRight} className="text-xs" />
                                         </button>
                                     </>
@@ -426,7 +528,8 @@ export const Search = ({ autoFocus = false, onCloseMobile }: SearchProps = {}) =
                                                 <button
                                                     type="button"
                                                     onClick={() => removeRecentSearch(item)}
-                                                    className="opacity-0 group-hover/item:opacity-100 p-1 text-text-faint hover:text-rose-500 transition-opacity text-xs cursor-pointer ml-2"
+                                                    aria-label={t("common.delete", { defaultValue: "Remove" })}
+                                                    className="opacity-100 sm:opacity-0 sm:group-hover/item:opacity-100 sm:focus-visible:opacity-100 p-1 text-text-faint hover:text-rose-500 transition-opacity text-xs cursor-pointer ml-2"
                                                 >
                                                     <FontAwesomeIcon icon={faXmark} />
                                                 </button>

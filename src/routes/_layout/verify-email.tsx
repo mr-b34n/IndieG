@@ -20,14 +20,13 @@ function VerifyEmailRoutePage() {
     const updateUser = useAuthStore((state) => state.updateUser);
     const userEmail = useAuthStore((state) => state.user?.email);
     const isUserVerified = useAuthStore((state) => state.user?.isVerified);
-    const { t, language } = useTranslation();
+    const { t } = useTranslation();
     const isEmailChangeMode = searchParams.mode === "email-change";
     useDocumentTitle(
         isEmailChangeMode
-            ? t("auth.verifyEmailChangeTitle", { defaultValue: "Xác nhận đổi email" })
-            : t("auth.verifyEmailTitle", { defaultValue: "Xác minh email" })
+            ? t("auth.verifyEmailChangeTitle")
+            : t("auth.verifyEmailTitle")
     );
-    const isVi = language === "vi";
 
     const [status, setStatus] = useState<"verifying" | "success" | "error">("verifying");
     const [errorMsg, setErrorMsg] = useState("");
@@ -146,15 +145,21 @@ function VerifyEmailRoutePage() {
                             </h2>
                             <p className="text-xs text-text-muted mt-1">
                                 {isEmailChangeMode ? (
-                                    isVi ? (
-                                        <>Địa chỉ email mới <strong className="text-amber-400">{updatedEmail || userEmail || "của bạn"}</strong> đã được xác nhận và cập nhật.</>
-                                    ) : (
-                                        <>Your new email <strong className="text-amber-400">{updatedEmail || userEmail || ""}</strong> has been verified and updated.</>
-                                    )
-                                ) : isVi ? (
-                                    <>Tài khoản <strong className="text-amber-400">{userEmail || "của bạn"}</strong> đã được mở khóa đầy đủ quyền truy cập.</>
+                                    <>
+                                        {t("auth.verifyEmailChangeDescPrefix")}{" "}
+                                        <strong className="text-amber-400">
+                                            {updatedEmail || userEmail || t("auth.yourAccountFallback")}
+                                        </strong>{" "}
+                                        {t("auth.verifyEmailChangeDescSuffix")}
+                                    </>
                                 ) : (
-                                    <>Account <strong className="text-amber-400">{userEmail || "yours"}</strong> has been unlocked with full access.</>
+                                    <>
+                                        {t("auth.verifyEmailSuccessDescPrefix")}{" "}
+                                        <strong className="text-amber-400">
+                                            {userEmail || t("auth.yourAccountFallback")}
+                                        </strong>{" "}
+                                        {t("auth.verifyEmailSuccessDescSuffix")}
+                                    </>
                                 )}
                             </p>
                         </div>

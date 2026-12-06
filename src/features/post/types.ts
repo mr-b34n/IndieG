@@ -47,7 +47,9 @@ export interface PostData {
     tab?: "foryou" | "following" | "hot";
     privacy: "public" | "friends" | "private";
     pinned?: boolean;
+    locked?: boolean;
     allowComments?: boolean;
+    isBookmarked?: boolean;
     isSpoiler?: boolean;
     isNsfw?: boolean;
     warningType?: "spoiler" | "nsfw";

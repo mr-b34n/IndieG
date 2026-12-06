@@ -10,12 +10,29 @@ export interface PeerProfileSummaryDto {
     avatarUrl?: string | null;
 }
 
+export interface SquadInviteSummaryDto {
+    id: string;
+    title: string;
+    gameName: string;
+    gameSlug?: string | null;
+    region: string;
+    rankRequirement?: string | null;
+    micRequired: boolean;
+    maxMembers: number;
+    memberCount: number;
+    status: SquadStatus;
+    isJoined: boolean;
+}
+
 export interface DirectMessageDto {
     id: string;
     conversationId: string;
     senderId: string;
     recipientId: string;
     content: string;
+    messageType?: "text" | "squad_invite";
+    squadId?: string | null;
+    squadInvite?: SquadInviteSummaryDto | null;
     readAt?: string | null;
     createdAt: string;
 }
@@ -31,6 +48,16 @@ export interface ConversationDto {
 }
 
 export type SquadStatus = "open" | "full" | "closed";
+export type SquadVoiceChannel = "none" | "game" | "discord" | "both";
+export type SquadThemeColor =
+    | "blue"
+    | "emerald"
+    | "rose"
+    | "violet"
+    | "amber"
+    | "cyan"
+    | "indigo"
+    | "teal";
 
 export interface SquadMemberDto {
     userId: string;
@@ -53,6 +80,12 @@ export interface SquadDto {
     region: string;
     rankRequirement?: string | null;
     micRequired: boolean;
+    voiceChannel?: SquadVoiceChannel | null;
+    themeColor?: SquadThemeColor | null;
+    hasDiscordLink?: boolean;
+    hasRoomCode?: boolean;
+    discordUrl?: string | null;
+    roomCode?: string | null;
     maxMembers: number;
     memberCount: number;
     status: SquadStatus;
@@ -71,7 +104,24 @@ export interface CreateSquadDto {
     region?: string;
     rankRequirement?: string;
     micRequired?: boolean;
+    voiceChannel?: SquadVoiceChannel;
+    themeColor?: SquadThemeColor;
+    discordUrl?: string;
+    roomCode?: string;
     maxMembers?: number;
+}
+
+export interface UpdateSquadAccessDto {
+    discordUrl?: string | null;
+    roomCode?: string | null;
+}
+
+export interface SquadGameSummaryDto {
+    key: string;
+    label: string;
+    gameQuery: string;
+    count: number;
+    themeColor?: SquadThemeColor | null;
 }
 
 // -------------------------------------------------------------

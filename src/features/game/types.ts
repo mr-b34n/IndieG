@@ -26,7 +26,7 @@ export interface GamePatchNote {
     summary?: string;
     summaryVi?: string;
     type: "major" | "patch" | "hotfix" | "event";
-    postId?: number;
+    postId?: number | string;
 }
 
 export interface GameScreenshotItem {
@@ -49,6 +49,12 @@ export interface GameData {
     tag?: string;
     type?: string;
     communityId?: string;
+    community?: {
+        id: string;
+        name: string;
+        logo?: string | null;
+        backdrop?: string | null;
+    } | null;
     steamUrl?: string;
     steamAvailable?: boolean;
     developer?: string;

@@ -1,4 +1,6 @@
 import { create } from "zustand";
+import { translate } from "@/shared/hooks/useTranslate";
+import { toast } from "@/shared/store/useToastStore";
 import { type CommunitiesState, type CommunityData } from "../types";
 import { INITIAL_COMMUNITIES } from "../constants";
 import {
@@ -13,9 +15,16 @@ import {
 
 export * from "../types";
 
-export const useCommunitiesStore = create<CommunitiesState>((set, get) => ({
+const pendingJoinRequests = new Map<string, Promise<boolean>>();
+
+type ExtendedCommunitiesState = CommunitiesState & {
+    pendingCommunityIds: string[];
+};
+
+export const useCommunitiesStore = create<ExtendedCommunitiesState>((set, get) => ({
     communities: INITIAL_COMMUNITIES.filter((c) => !isGenericTestCommunity(c)),
     joinedCommunityIds: INITIAL_COMMUNITIES.filter((c) => c.joined && !isGenericTestCommunity(c)).map((c) => String(c.id)),
+    pendingCommunityIds: [],
     isLoading: false,
     error: null,
 
@@ -107,67 +116,134 @@ export const useCommunitiesStore = create<CommunitiesState>((set, get) => ({
             get().mergeCommunities(res, params?.type === "joined");
             set({ isLoading: false });
         } catch (err: unknown) {
-            const errorMsg = err instanceof Error ? err.message : "Failed to load communities";
+            const errorMsg = err instanceof Error ? err.message : translate("community.loadError");
             set({ error: errorMsg, isLoading: false });
         }
     },
 
-    toggleJoin: (id) => {
+    toggleJoin: async (id) => {
         const strId = String(id).toLowerCase();
-        const targetComm = get().communities.find(
+        const existingPending = pendingJoinRequests.get(strId);
+        if (existingPending) {
+            return existingPending;
+        }
+
+        const prevCommunities = get().communities;
+        const prevJoinedCommunityIds = get().joinedCommunityIds;
+        const prevPendingCommunityIds = get().pendingCommunityIds;
+        const targetComm = prevCommunities.find(
             (c) => String(c.id).toLowerCase() === strId || (c.slug && c.slug.toLowerCase() === strId)
         );
-        const willBeJoined = targetComm ? !targetComm.joined : true;
-        const commId = targetComm ? String(targetComm.id) : String(id);
-        const commSlug = targetComm?.slug ? String(targetComm.slug).toLowerCase() : undefined;
+        const targetIdLower = (targetComm ? String(targetComm.id) : String(id)).toLowerCase();
+        const pendingByTargetId = pendingJoinRequests.get(targetIdLower);
+        if (pendingByTargetId) {
+            return pendingByTargetId;
+        }
 
-        set((state) => {
-            const nextJoinedSet = new Set(state.joinedCommunityIds.map((s) => String(s).toLowerCase()));
-            const targetIdLower = commId.toLowerCase();
-            if (willBeJoined) {
-                nextJoinedSet.add(strId);
-                nextJoinedSet.add(targetIdLower);
-                if (commSlug) nextJoinedSet.add(commSlug);
+        const isCurrentlyJoined = targetComm
+            ? Boolean(targetComm.joined)
+            : prevJoinedCommunityIds.some((jId) => String(jId).toLowerCase() === strId || String(jId).toLowerCase() === targetIdLower);
+        const willBeJoined = !isCurrentlyJoined;
+        const commSlug = targetComm?.slug ? String(targetComm.slug).toLowerCase() : undefined;
+        const privacyLower = targetComm?.privacy?.toLowerCase();
+        const isPrivateCommunity = privacyLower === "private" || privacyLower === "invite_only";
+
+        const runToggle = async (): Promise<boolean> => {
+            if (willBeJoined && isPrivateCommunity) {
+                // Private community: do NOT optimistically mark joined or increment membersCount; set pending state instead
+                set((state) => {
+                    const nextPending = new Set(state.pendingCommunityIds.map((s) => String(s).toLowerCase()));
+                    nextPending.add(strId);
+                    nextPending.add(targetIdLower);
+                    if (commSlug) nextPending.add(commSlug);
+                    return {
+                        pendingCommunityIds: Array.from(nextPending),
+                    };
+                });
             } else {
-                nextJoinedSet.delete(strId);
-                nextJoinedSet.delete(targetIdLower);
-                if (commSlug) nextJoinedSet.delete(commSlug);
+                set((state) => {
+                    const nextJoinedSet = new Set(state.joinedCommunityIds.map((s) => String(s).toLowerCase()));
+                    const nextPendingSet = new Set(state.pendingCommunityIds.map((s) => String(s).toLowerCase()));
+                    if (willBeJoined) {
+                        nextJoinedSet.add(strId);
+                        nextJoinedSet.add(targetIdLower);
+                        if (commSlug) nextJoinedSet.add(commSlug);
+                    } else {
+                        nextJoinedSet.delete(strId);
+                        nextJoinedSet.delete(targetIdLower);
+                        if (commSlug) nextJoinedSet.delete(commSlug);
+                    }
+                    nextPendingSet.delete(strId);
+                    nextPendingSet.delete(targetIdLower);
+                    if (commSlug) nextPendingSet.delete(commSlug);
+
+                    const updatedCommunities = state.communities.map((c) => {
+                        const isMatch =
+                            String(c.id).toLowerCase() === strId ||
+                            (c.slug && c.slug.toLowerCase() === strId) ||
+                            String(c.id).toLowerCase() === targetIdLower;
+                        if (isMatch) {
+                            const currentMembers = c.members ?? c.membersCount ?? 1;
+                            const nextMembers = willBeJoined ? currentMembers + 1 : Math.max(0, currentMembers - 1);
+                            return {
+                                ...c,
+                                joined: willBeJoined,
+                                members: nextMembers,
+                                membersCount: nextMembers,
+                            };
+                        }
+                        return c;
+                    });
+
+                    return {
+                        communities: updatedCommunities,
+                        joinedCommunityIds: Array.from(nextJoinedSet),
+                        pendingCommunityIds: Array.from(nextPendingSet),
+                    };
+                });
             }
 
-            const updatedCommunities = state.communities.map((c) => {
-                const isMatch =
-                    String(c.id).toLowerCase() === strId ||
-                    (c.slug && c.slug.toLowerCase() === strId) ||
-                    String(c.id).toLowerCase() === targetIdLower;
-                if (isMatch) {
-                    const currentMembers = c.members ?? c.membersCount ?? 1;
-                    const nextMembers = willBeJoined ? currentMembers + 1 : Math.max(0, currentMembers - 1);
-                    return {
-                        ...c,
-                        joined: willBeJoined,
-                        members: nextMembers,
-                        membersCount: nextMembers,
-                    };
+            // Trigger backend join/leave API and rollback optimistic state on failure
+            const apiTargetId = targetComm?.id || id;
+            if (!apiTargetId) return true;
+
+            try {
+                if (willBeJoined) {
+                    const res = (await communityMembersApi.join(String(apiTargetId))) as { status?: string } | undefined;
+                    if (res?.status === "pending" && !isPrivateCommunity) {
+                        const nextPending = new Set(prevPendingCommunityIds.map((s) => String(s).toLowerCase()));
+                        nextPending.add(strId);
+                        nextPending.add(targetIdLower);
+                        if (commSlug) nextPending.add(commSlug);
+                        set({
+                            communities: prevCommunities,
+                            joinedCommunityIds: prevJoinedCommunityIds,
+                            pendingCommunityIds: Array.from(nextPending),
+                        });
+                    }
+                } else {
+                    await communityMembersApi.leave(String(apiTargetId));
                 }
-                return c;
-            });
+                return true;
+            } catch (err: unknown) {
+                set({
+                    communities: prevCommunities,
+                    joinedCommunityIds: prevJoinedCommunityIds,
+                    pendingCommunityIds: prevPendingCommunityIds,
+                });
+                const message = err instanceof Error && err.message ? err.message : translate("community.loadError");
+                toast.error(message);
+                return false;
+            } finally {
+                pendingJoinRequests.delete(strId);
+                pendingJoinRequests.delete(targetIdLower);
+            }
+        };
 
-            return {
-                communities: updatedCommunities,
-                joinedCommunityIds: Array.from(nextJoinedSet),
-            };
-        });
-
-        // Trigger backend join/leave API
-        const apiTargetId = targetComm?.id || id;
-        if (apiTargetId) {
-            const apiCall = willBeJoined
-                ? communityMembersApi.join(String(apiTargetId))
-                : communityMembersApi.leave(String(apiTargetId));
-            apiCall.catch(() => {
-                // Handled gracefully in offline or dev preview
-            });
-        }
+        const promise = runToggle();
+        pendingJoinRequests.set(strId, promise);
+        pendingJoinRequests.set(targetIdLower, promise);
+        return promise;
     },
 
     toggleJoinCommunity: (id) => get().toggleJoin(id),
@@ -233,6 +309,7 @@ if (typeof window !== "undefined") {
         useCommunitiesStore.setState({
             communities: INITIAL_COMMUNITIES.filter((c) => !isGenericTestCommunity(c)),
             joinedCommunityIds: INITIAL_COMMUNITIES.filter((c) => c.joined && !isGenericTestCommunity(c)).map((c) => String(c.id)),
+            pendingCommunityIds: [],
             isLoading: false,
             error: null,
         });

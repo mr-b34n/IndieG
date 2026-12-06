@@ -22,8 +22,10 @@ import {
     clearPostDraft,
     hasPostDraftContent,
 } from "@/features/post";
+import { IMAGE_ACCEPT, MAX_IMAGES, validateAttachment } from "@/features/post/helpers/postAttachmentLimits";
 import type { CreatePostPayload, PostDataWithSettings } from "@/features/feed/types";
 import { useCreatePostMutation } from "@/shared/api/useQueries";
+import { mapPostDtoToPostData } from "@/shared/api";
 import { toast } from "@/shared/store/useToastStore";
 import { HASHTAG_REGEX } from "@/features/feed/constants";
 import { CommunitySelector } from "./CommunitySelector";
@@ -56,7 +58,7 @@ export const CreatePostModal = ({
     initialTitle = "",
     initialContent = "",
 }: CreatePostModalProps) => {
-    const { t, language } = useTranslation();
+    const { t } = useTranslation();
     const user = useAuthStore((s) => s.user);
 
     const storeIsOpen = useCreatePostModalStore((s) => s.isOpen);
@@ -90,6 +92,7 @@ export const CreatePostModal = ({
     const [isPosting, setIsPosting] = useState(false);
     const [submitAttempted, setSubmitAttempted] = useState(false);
 
+    const isPostingRef = useRef(false);
     const imageInputRef = useRef<HTMLInputElement>(null);
     const userId = user?.id ? String(user.id) : undefined;
 
@@ -209,14 +212,10 @@ export const CreatePostModal = ({
 
     const dynamicPlaceholder = useMemo(() => {
         if (targetCommunity) {
-            return language === "vi"
-                ? `Chia sẻ với cộng đồng ${targetCommunity.name}...`
-                : `Share with ${targetCommunity.name}...`;
+            return t("feed.shareWithCommunity", { name: targetCommunity.name });
         }
-        return language === "vi"
-            ? "Chia sẻ khoảnh khắc, góc nhìn hoặc khám phá mới..."
-            : "Share a thought, guide, or gaming moment...";
-    }, [targetCommunity, language]);
+        return t("feed.shareThoughtPlaceholder");
+    }, [targetCommunity, t]);
 
     const handleQuickImageClick = () => {
         imageInputRef.current?.click();
@@ -225,12 +224,32 @@ export const CreatePostModal = ({
     const handleQuickImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
         const files = e.target.files;
         if (!files || files.length === 0) return;
+
+        const currentImages = attachments.filter((a) => a.kind === "image").length;
+        const remaining = MAX_IMAGES - currentImages;
+        if (remaining <= 0) {
+            toast.error(t("post.attachment.maxImages", { max: MAX_IMAGES }));
+            e.target.value = "";
+            return;
+        }
+
         const newAttachments: EditableAttachment[] = [];
-        Array.from(files).forEach((file) => {
-            const isImage = file.type.startsWith("image/");
-            newAttachments.push(createAttachmentFromFile(file, isImage ? "image" : "file"));
-        });
-        setAttachments((prev) => [...prev, ...newAttachments]);
+        for (const file of Array.from(files)) {
+            if (newAttachments.length >= remaining) {
+                toast.error(t("post.attachment.onlyImagesAllowed", { max: MAX_IMAGES }));
+                break;
+            }
+            const validationError = validateAttachment(file, "image");
+            if (validationError) {
+                toast.error(validationError);
+                continue;
+            }
+            newAttachments.push(createAttachmentFromFile(file, "image"));
+        }
+
+        if (newAttachments.length > 0) {
+            setAttachments((prev) => [...prev, ...newAttachments]);
+        }
         e.target.value = "";
     };
 
@@ -244,15 +263,24 @@ export const CreatePostModal = ({
     const requireVerifiedEmail = useAuthStore((state) => state.requireVerifiedEmail);
 
     const handlePost = async () => {
-        if (!requireVerifiedEmail("đăng bài viết")) return;
+        if (isPostingRef.current) return;
+        if (!requireVerifiedEmail(t("feed.actionCreatePost"))) return;
 
         setSubmitAttempted(true);
         if (!communityId || !hasValidContent) return;
 
+        isPostingRef.current = true;
         setIsPosting(true);
 
         const contentHashtags = extractHashtags(content);
-        const combinedTags = Array.from(new Set([...contentHashtags, ...tags]));
+        const baseTags = Array.from(new Set([...contentHashtags, ...tags]));
+        const hasSpoilerTag = baseTags.some((tag) => tag.toLowerCase() === "spoiler");
+        const hasNsfwTag = baseTags.some((tag) => tag.toLowerCase() === "nsfw");
+        const combinedTags = [
+            ...baseTags,
+            ...(isSpoiler && !hasSpoilerTag ? ["spoiler"] : []),
+            ...(isNsfw && !hasNsfwTag ? ["nsfw"] : []),
+        ];
 
         const payload: CreatePostPayload = {
             title: title.trim() || undefined,
@@ -290,7 +318,7 @@ export const CreatePostModal = ({
                     communityName: comm?.name,
                     gameTag: comm?.name ?? "General",
                     gameBadge: comm?.tag ?? undefined,
-                    timeAgo: t('feed.justNow', { defaultValue: 'Vừa xong' }),
+                    timeAgo: t('feed.justNow'),
                     title: title.trim() || content.slice(0, 80) + (content.length > 80 ? "..." : ""),
                     content: content.trim(),
                     images: images.length > 0 ? images : undefined,
@@ -309,27 +337,22 @@ export const CreatePostModal = ({
                 };
 
                 if (communityId) {
-                    try {
-                        const created = await createPostMutation.mutateAsync({
-                            communityId: String(communityId),
-                            title: title.trim() || undefined,
-                            content: content.trim(),
-                            images: images.length > 0 ? images : undefined,
-                            tags: combinedTags,
-                            allowComments,
-                        });
-                        if (created) {
-                            addPost(created as unknown as PostDataWithSettings);
-                        } else {
-                            addPost(newPost);
-                        }
-                    } catch (err) {
-                        toast.error(
-                            err instanceof Error
-                                ? err.message
-                                : "Đăng bài thất bại. Vui lòng thử lại!"
-                        );
-                        return;
+                    const created = await createPostMutation.mutateAsync({
+                        communityId: String(communityId),
+                        title: title.trim() || undefined,
+                        content: content.trim(),
+                        images: images.length > 0 ? images : undefined,
+                        tags: combinedTags,
+                        pinned,
+                        allowComments,
+                    });
+                    if (created) {
+                        addPost({
+                            ...mapPostDtoToPostData(created),
+                            communityId: created.communityId ?? communityId,
+                        } as PostDataWithSettings);
+                    } else {
+                        addPost(newPost);
                     }
                 } else {
                     addPost(newPost);
@@ -339,7 +362,14 @@ export const CreatePostModal = ({
             // Reset and close
             resetForm();
             handleClose();
+        } catch (err) {
+            toast.error(
+                err instanceof Error && err.message
+                    ? err.message
+                    : t("feed.postSubmitError")
+            );
         } finally {
+            isPostingRef.current = false;
             setIsPosting(false);
         }
     };
@@ -347,9 +377,7 @@ export const CreatePostModal = ({
     useHotkeys(
         ["Mod", "Enter"],
         () => {
-            if (canPost) {
-                handlePost();
-            }
+            void handlePost();
         },
         { ignoreInput: false, enabled: Boolean(isVisible) }
     );
@@ -362,7 +390,7 @@ export const CreatePostModal = ({
             <input
                 ref={imageInputRef}
                 type="file"
-                accept="image/*"
+                accept={IMAGE_ACCEPT}
                 multiple
                 onChange={handleQuickImageChange}
                 className="hidden"
@@ -371,28 +399,28 @@ export const CreatePostModal = ({
             {/* Backdrop click to cancel */}
             <div className="absolute inset-0" onClick={handleCloseWithDraftFlush} />
 
-            {/* Modal Dialog Card (Centered 760-840px, near-black canvas, responsive full-screen on mobile) */}
+            {/* Modal Dialog Card (Centered 760-840px, themed surface canvas, responsive full-screen on mobile) */}
             <div
-                className="relative w-full max-w-[800px] h-full sm:h-auto sm:max-h-[88vh] sm:rounded-2xl bg-[#0c0e12] border-0 sm:border sm:border-white/[0.08] shadow-2xl shadow-black/90 flex flex-col overflow-hidden z-10 select-text animate-modal"
+                className="relative w-full max-w-[800px] h-full sm:h-auto sm:max-h-[88vh] sm:rounded-2xl bg-surface text-text border-0 sm:border sm:border-border shadow-2xl shadow-black/25 dark:shadow-black/90 flex flex-col overflow-hidden z-10 select-text animate-modal"
                 onClick={(e) => e.stopPropagation()}
             >
                 {/* ================= MINIMAL TOP HEADER ================= */}
-                <div className="sticky top-0 z-20 shrink-0 flex items-center justify-between px-6 py-3.5 bg-[#0c0e12] border-b border-white/[0.06]">
+                <div className="sticky top-0 z-20 shrink-0 flex items-center justify-between px-6 py-3.5 bg-surface border-b border-border">
                     <div className="flex items-center gap-2">
                         <span className="text-[11px] font-bold uppercase tracking-wider text-text-faint">
-                            {t('feed.createPost', { defaultValue: 'CREATE POST' })}
+                            {t('feed.createPost')}
                         </span>
                         {userId && hasDraftContent && (
                             <span className="text-[11px] text-text-faint flex items-center gap-1.5 ml-1 animate-fade-in">
                                 <span>•</span>
-                                <span>{t('feed.draftSaved', { defaultValue: 'Bản nháp đã lưu' })}</span>
+                                <span>{t('feed.draftSaved')}</span>
                                 <button
                                     type="button"
                                     onClick={resetForm}
                                     className="text-text-muted hover:text-rose-400 underline transition-colors cursor-pointer"
-                                    title={t('feed.discardDraft', { defaultValue: 'Xóa nháp' })}
+                                    title={t('feed.discardDraft')}
                                 >
-                                    {t('feed.discardDraft', { defaultValue: 'Xóa' })}
+                                    {t('feed.discardDraft')}
                                 </button>
                             </span>
                         )}
@@ -401,7 +429,8 @@ export const CreatePostModal = ({
                         type="button"
                         onClick={handleCloseWithDraftFlush}
                         className="text-text-faint hover:text-text transition-colors p-1 cursor-pointer"
-                        title={t('common.cancel', { defaultValue: 'Đóng' })}
+                        title={t('common.close')}
+                        aria-label={t('common.close')}
                     >
                         <FontAwesomeIcon icon={faXmark} className="text-sm" />
                     </button>
@@ -431,13 +460,13 @@ export const CreatePostModal = ({
                             autoCorrect="off"
                             maxLength={200}
                             onChange={(e) => setTitle(e.target.value)}
-                            placeholder={t('feed.postTitlePlaceholder', { defaultValue: 'Tiêu đề bài viết...' })}
+                            placeholder={t('feed.postTitlePlaceholder')}
                             className="w-full bg-transparent border-none outline-none focus:outline-none focus:ring-0 text-2xl sm:text-3xl font-bold tracking-tight text-text placeholder:text-text-faint/35 p-0 leading-tight"
                         />
                         {title.trim().length > 0 && title.trim().length < 6 && (
                             <p className="text-[11px] text-amber-400 font-medium flex items-center gap-1.5 mt-1 animate-fade-in">
                                 <FontAwesomeIcon icon={faTriangleExclamation} className="text-[10px]" />
-                                <span>{t('feed.titleMinLenError', { min: 6, current: title.trim().length, defaultValue: `Tiêu đề cần tối thiểu 6 ký tự (hiện tại: ${title.trim().length})` })}</span>
+                                <span>{t('feed.titleMinLenError', { min: 6, current: title.trim().length })}</span>
                             </p>
                         )}
                     </div>
@@ -453,32 +482,33 @@ export const CreatePostModal = ({
                             placeholder={dynamicPlaceholder}
                             onAddImage={handleQuickImageClick}
                             variant="seamless"
-                            onKeyDown={(e) => {
-                                if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
-                                    handlePost();
-                                }
-                            }}
                             minHeight="200px"
                         />
+                        {submitAttempted && contentLen === 0 && attachments.length === 0 && (
+                            <p className="text-[11px] text-rose-400 font-medium flex items-center gap-1.5 mt-1 shrink-0 animate-fade-in">
+                                <FontAwesomeIcon icon={faTriangleExclamation} className="text-[10px]" />
+                                <span>{t('feed.contentMinLenError', { min: 6, current: 0 })}</span>
+                            </p>
+                        )}
                         {content.trim().length > 0 && content.trim().length < 6 && attachments.length === 0 && (
                             <p className="text-[11px] text-amber-400 font-medium flex items-center gap-1.5 mt-1 shrink-0 animate-fade-in">
                                 <FontAwesomeIcon icon={faTriangleExclamation} className="text-[10px]" />
-                                <span>{t('feed.contentMinLenError', { min: 6, current: content.trim().length, defaultValue: `Nội dung cần tối thiểu 6 ký tự (hiện tại: ${content.trim().length})` })}</span>
+                                <span>{t('feed.contentMinLenError', { min: 6, current: content.trim().length })}</span>
                             </p>
                         )}
                         {content.trim().length > 10000 && (
                             <p className="text-[11px] text-amber-400 font-medium flex items-center gap-1.5 mt-1 shrink-0 animate-fade-in">
                                 <FontAwesomeIcon icon={faTriangleExclamation} className="text-[10px]" />
-                                <span>{t('feed.contentMaxLenError', { max: 10000, defaultValue: 'Nội dung tối đa 10.000 ký tự' })}</span>
+                                <span>{t('feed.contentMaxLenError', { max: 10000 })}</span>
                             </p>
                         )}
                     </div>
 
                     {/* 5. Attachments Preview (If attachments exist) */}
                     {attachments.length > 0 && (
-                        <div className="pt-2 border-t border-white/[0.06]">
+                        <div className="pt-2 border-t border-border">
                             <span className="text-[11px] font-medium text-text-faint mb-2 block">
-                                {t('feed.attachmentsLabel', { defaultValue: `Ảnh đính kèm (${attachments.length})` })}
+                                {t('feed.attachmentsLabelCount', { count: attachments.length })}
                             </span>
                             <AttachmentPicker
                                 attachments={attachments}
@@ -503,11 +533,11 @@ export const CreatePostModal = ({
                 </div>
 
                 {/* ================= MINIMAL FOOTER ================= */}
-                <div className="sticky bottom-0 z-20 shrink-0 px-6 py-3 bg-[#0c0e12] border-t border-white/[0.06] flex items-center justify-between">
+                <div className="sticky bottom-0 z-20 shrink-0 px-6 py-3 bg-surface border-t border-border flex items-center justify-between">
                     {/* Left: Quiet shortcut hint */}
                     <div className="flex items-center">
                         <span className="hidden sm:inline text-[11px] text-text-faint/60 select-none">
-                            <kbd className="font-mono text-text-faint">⌘</kbd> + <kbd className="font-mono text-text-faint">Enter</kbd> {language === "vi" ? "để đăng bài" : "to publish"}
+                            <kbd className="font-mono text-text-faint">⌘</kbd> + <kbd className="font-mono text-text-faint">Enter</kbd> {t('feed.shortcutToPublish')}
                         </span>
                     </div>
 
@@ -515,29 +545,30 @@ export const CreatePostModal = ({
                     <div className="flex items-center gap-3">
                         <button
                             type="button"
-                            onClick={handleClose}
+                            onClick={handleCloseWithDraftFlush}
                             className="px-3 py-1.5 text-xs font-medium text-text-muted hover:text-text transition-colors cursor-pointer"
                         >
-                            {t('common.cancel', { defaultValue: 'Hủy' })}
+                            {t('common.cancel')}
                         </button>
 
                         <button
                             type="button"
-                            onClick={handlePost}
-                            disabled={!canPost}
-                            className={`px-5 py-2 rounded-lg text-xs font-semibold transition-all flex items-center gap-2 cursor-pointer ${
+                            onClick={() => void handlePost()}
+                            disabled={isPosting}
+                            aria-disabled={!canPost}
+                            className={`px-5 py-2 rounded-lg text-xs font-semibold transition-all flex items-center gap-2 ${
                                 canPost
-                                    ? "bg-primary hover:bg-primary-hover text-white shadow-sm"
-                                    : "bg-primary/30 text-white/40 cursor-not-allowed shadow-none"
+                                    ? "bg-primary hover:bg-primary-hover text-white shadow-sm cursor-pointer"
+                                    : "bg-primary/30 text-white/40 cursor-pointer shadow-none"
                             }`}
                         >
                             {isPosting ? (
                                 <>
                                     <FontAwesomeIcon icon={faSpinner} className="animate-spin text-xs" />
-                                    <span>{t('common.loading', { defaultValue: 'Đang đăng...' })}</span>
+                                    <span>{t('common.loading')}</span>
                                 </>
                             ) : (
-                                <span>{t('feed.publishPost', { defaultValue: 'Đăng bài viết' })}</span>
+                                <span>{t('feed.publishPost')}</span>
                             )}
                         </button>
                     </div>

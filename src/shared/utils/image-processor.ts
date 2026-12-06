@@ -1,3 +1,5 @@
+import { translate } from '@/shared/hooks/useTranslate';
+
 export type UploadType =
     | 'avatar'
     | 'cover'
@@ -40,7 +42,7 @@ export function validateImageFile(file: File, type: UploadType): void {
     const maxSize = MAX_IMAGE_SIZES[type];
     if (file.size > maxSize) {
         const limitMb = Math.round(maxSize / (1024 * 1024));
-        throw new Error(`Dung lượng file vượt quá giới hạn ${limitMb}MB cho ${type}.`);
+        throw new Error(translate('upload.errFileSizeLimit', { limitMb, type }));
     }
 
     const mime = (file.type || '').toLowerCase();
@@ -48,7 +50,7 @@ export function validateImageFile(file: File, type: UploadType): void {
     const hasValidExtension = /\.(jpe?g|png|webp)$/i.test(file.name);
 
     if (!isAllowedMime && !hasValidExtension) {
-        throw new Error('File không đúng định dạng. Chỉ chấp nhận JPG, PNG hoặc WebP.');
+        throw new Error(translate('upload.errInvalidFormat'));
     }
 }
 
@@ -73,7 +75,7 @@ export async function processImagePipeline(
         // Kích hoạt nếu file bị hỏng hoặc đổi extension giả mạo (ví dụ .exe -> .jpg)
         img.onerror = () => {
             URL.revokeObjectURL(objectUrl);
-            reject(new Error('File không phải là định dạng ảnh hợp lệ hoặc bị hỏng.'));
+            reject(new Error(translate('upload.errCorruptedImage')));
         };
 
         img.onload = () => {
@@ -82,11 +84,11 @@ export async function processImagePipeline(
 
             // 3. Kiểm tra dimension dị thường
             if (!width || !height || width <= 0 || height <= 0) {
-                return reject(new Error('Kích thước ảnh không hợp lệ.'));
+                return reject(new Error(translate('upload.errInvalidDimensions')));
             }
 
             if (width > 20000 || height > 20000) {
-                return reject(new Error('Kích thước ảnh quá lớn (vượt quá 20,000 px).'));
+                return reject(new Error(translate('upload.errDimensionsTooLarge')));
             }
 
             let targetWidth = width;
@@ -129,7 +131,7 @@ export async function processImagePipeline(
             const ctx = canvas.getContext('2d');
 
             if (!ctx) {
-                return reject(new Error('Không thể khởi tạo Canvas 2D Context.'));
+                return reject(new Error(translate('upload.errCanvasContext')));
             }
 
             // Smoothing quality cao
@@ -171,7 +173,7 @@ export async function processImagePipeline(
                             const fallbackBlob = new Blob([u8arr], { type: mime });
                             return resolve({ blob: fallbackBlob, width: targetWidth, height: targetHeight });
                         } catch {
-                            return reject(new Error('Chuyển đổi WebP thất bại.'));
+                            return reject(new Error(translate('upload.errWebpConversion')));
                         }
                     }
                     resolve({ blob, width: targetWidth, height: targetHeight });

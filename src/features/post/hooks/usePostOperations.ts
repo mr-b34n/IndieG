@@ -1,6 +1,9 @@
-import React from "react";
+import React, { useCallback, useRef } from "react";
 import { useAuthStore } from "@/features/auth/store/useAuthStore";
-import { postsApi } from "@/shared/api";
+import { translate } from "@/shared/hooks/useTranslate";
+import { toast } from "@/shared/store/useToastStore";
+import { useDeletePostMutation, useUpdatePostMutation } from "@/shared/api/useQueries";
+import type { UpdatePostDto } from "@/shared/api/types";
 import { usePostsStore } from "../store/usePostsStore";
 import { type PostData } from "../types";
 
@@ -10,6 +13,11 @@ export interface UsePostOperationsOptions {
     onEdit?: (id: string | number, data: Partial<PostData>) => void;
     setShowActionMenu: (show: boolean) => void;
     setShowEditModal: (show: boolean) => void;
+}
+
+function buildToggleTagList(currentTags: string[], tagName: string, enabled: boolean): string[] {
+    const filtered = currentTags.filter((t) => t.toLowerCase() !== tagName);
+    return enabled ? [...filtered, tagName] : filtered;
 }
 
 export function usePostOperations({
@@ -22,41 +30,83 @@ export function usePostOperations({
     const user = useAuthStore((state) => state.user);
     const isLoggedIn = !!user;
     const requireVerifiedEmail = useAuthStore((state) => state.requireVerifiedEmail);
+    const updatePostMutation = useUpdatePostMutation();
+    const deletePostMutation = useDeletePostMutation();
+    const isDeletingRef = useRef(false);
 
-    const handleDelete = async (e: React.MouseEvent) => {
-        e.stopPropagation();
-        if (!requireVerifiedEmail("xóa bài viết")) return;
-        usePostsStore.getState().deletePost(post.id);
-        onDelete?.(post.id);
-        setShowActionMenu(false);
+    const applyUpdateWithRollback = useCallback(async (
+        updates: Partial<PostData>,
+        dto: UpdatePostDto,
+    ): Promise<boolean> => {
+        const snapshot: Partial<PostData> = {
+            title: post.title,
+            content: post.content,
+            images: post.images,
+            files: post.files,
+            tags: post.tags,
+            gameTag: post.gameTag,
+            pinned: post.pinned,
+            allowComments: post.allowComments,
+            locked: post.locked,
+            isSpoiler: post.isSpoiler,
+            isNsfw: post.isNsfw,
+        };
+
+        usePostsStore.getState().updatePost(post.id, updates);
+        onEdit?.(post.id, updates);
+
         try {
-            await postsApi.deletePost(post.id);
-        } catch {
-            // Local deletion completed
+            await updatePostMutation.mutateAsync({ id: post.id, data: dto });
+            return true;
+        } catch (err) {
+            usePostsStore.getState().updatePost(post.id, snapshot);
+            onEdit?.(post.id, snapshot);
+            const message = err instanceof Error && err.message ? err.message : translate("post.updateFailed");
+            toast.error(message);
+            return false;
         }
-    };
+    }, [post, onEdit, updatePostMutation]);
 
-    const handleEdit = (e: React.MouseEvent) => {
+    const handleDelete = useCallback(async (e?: React.MouseEvent) => {
+        e?.stopPropagation();
+        if (isDeletingRef.current) return;
+        if (!requireVerifiedEmail(translate("post.actionDelete"))) return;
+        isDeletingRef.current = true;
+        setShowActionMenu(false);
+
+        const snapshot = { ...post };
+        usePostsStore.getState().deletePost(post.id);
+
+        try {
+            if (typeof post.id === "string") {
+                await deletePostMutation.mutateAsync(post.id);
+            }
+            onDelete?.(post.id);
+        } catch (err) {
+            usePostsStore.getState().addPost(snapshot);
+            const message = err instanceof Error && err.message ? err.message : translate("post.deleteFailed");
+            toast.error(message);
+        } finally {
+            isDeletingRef.current = false;
+        }
+    }, [requireVerifiedEmail, setShowActionMenu, post, deletePostMutation, onDelete]);
+
+    const handleEdit = useCallback((e: React.MouseEvent) => {
         e.stopPropagation();
-        if (!requireVerifiedEmail("chỉnh sửa bài viết")) return;
+        if (!requireVerifiedEmail(translate("post.actionEdit"))) return;
         setShowActionMenu(false);
         setShowEditModal(true);
-    };
+    }, [requireVerifiedEmail, setShowActionMenu, setShowEditModal]);
 
-    const handleSaveEdit = async (data: Partial<PostData>) => {
-        if (!requireVerifiedEmail("chỉnh sửa bài viết")) return;
+    const handleSaveEdit = useCallback(async (data: Partial<PostData>): Promise<boolean> => {
+        if (!requireVerifiedEmail(translate("post.actionEdit"))) return false;
 
-        const currentTags = post.tags || [];
-        let updatedTags = data.tags !== undefined ? data.tags : [...currentTags];
+        let updatedTags = data.tags !== undefined ? [...data.tags] : [...(post.tags || [])];
         if (data.isSpoiler !== undefined) {
-            updatedTags = data.isSpoiler
-                ? [...updatedTags.filter((t) => t.toLowerCase() !== "spoiler"), "spoiler"]
-                : updatedTags.filter((t) => t.toLowerCase() !== "spoiler");
+            updatedTags = buildToggleTagList(updatedTags, "spoiler", data.isSpoiler);
         }
         if (data.isNsfw !== undefined) {
-            updatedTags = data.isNsfw
-                ? [...updatedTags.filter((t) => t.toLowerCase() !== "nsfw"), "nsfw"]
-                : updatedTags.filter((t) => t.toLowerCase() !== "nsfw");
+            updatedTags = buildToggleTagList(updatedTags, "nsfw", data.isNsfw);
         }
 
         const updates: Partial<PostData> = {
@@ -64,96 +114,65 @@ export function usePostOperations({
             tags: updatedTags,
         };
 
-        usePostsStore.getState().updatePost(post.id, updates);
-        onEdit?.(post.id, updates);
-        try {
-            await postsApi.updatePost(post.id, {
-                title: data.title,
-                content: data.content,
-                images: data.images,
-                tags: updatedTags,
-                gameTag: data.gameTag,
-                ...(data.pinned !== undefined && user?.role === "admin" ? { pinned: data.pinned } : {}),
-                allowComments: data.allowComments,
-            });
-        } catch {
-            // Local state is already updated
-        }
-    };
+        const dto: UpdatePostDto = {
+            title: data.title,
+            content: data.content,
+            images: data.images,
+            tags: updatedTags,
+            gameTag: data.gameTag,
+            ...(data.pinned !== undefined ? { pinned: data.pinned } : {}),
+            allowComments: data.allowComments,
+        };
 
-    const handleToggleAllowComments = async (e: React.MouseEvent) => {
+        return await applyUpdateWithRollback(updates, dto);
+    }, [requireVerifiedEmail, post.tags, applyUpdateWithRollback]);
+
+    const handleToggleAllowComments = useCallback(async (e: React.MouseEvent) => {
         e.stopPropagation();
-        if (!requireVerifiedEmail("cài đặt bình luận")) return;
+        if (!requireVerifiedEmail(translate("post.actionToggleComments"))) return;
         const nextAllowComments = post.allowComments === false;
         setShowActionMenu(false);
-        const updates: Partial<PostData> = { allowComments: nextAllowComments };
-        usePostsStore.getState().updatePost(post.id, updates);
-        onEdit?.(post.id, updates);
-        try {
-            await postsApi.updatePost(post.id, {
-                allowComments: nextAllowComments,
-            });
-        } catch {
-            // Local state is already updated
-        }
-    };
+        await applyUpdateWithRollback(
+            { allowComments: nextAllowComments },
+            { allowComments: nextAllowComments },
+        );
+    }, [requireVerifiedEmail, post.allowComments, setShowActionMenu, applyUpdateWithRollback]);
 
-    const handleToggleSpoiler = async (e: React.MouseEvent) => {
+    const handleToggleSpoiler = useCallback(async (e: React.MouseEvent) => {
         e.stopPropagation();
-        if (!requireVerifiedEmail("cài đặt cảnh báo spoiler")) return;
+        if (!requireVerifiedEmail(translate("post.actionToggleSpoiler"))) return;
         const nextSpoiler = !post.isSpoiler;
         setShowActionMenu(false);
-        const currentTags = post.tags || [];
-        const newTags = nextSpoiler
-            ? [...currentTags.filter((t) => t.toLowerCase() !== "spoiler"), "spoiler"]
-            : currentTags.filter((t) => t.toLowerCase() !== "spoiler");
+        const newTags = buildToggleTagList(post.tags || [], "spoiler", nextSpoiler);
+        await applyUpdateWithRollback(
+            { isSpoiler: nextSpoiler, tags: newTags },
+            { tags: newTags },
+        );
+    }, [requireVerifiedEmail, post.isSpoiler, post.tags, setShowActionMenu, applyUpdateWithRollback]);
 
-        const updates: Partial<PostData> = { isSpoiler: nextSpoiler, tags: newTags };
-        usePostsStore.getState().updatePost(post.id, updates);
-        onEdit?.(post.id, updates);
-        try {
-            await postsApi.updatePost(post.id, { tags: newTags });
-        } catch {
-            // Local state is already updated
-        }
-    };
-
-    const handleToggleNsfw = async (e: React.MouseEvent) => {
+    const handleToggleNsfw = useCallback(async (e: React.MouseEvent) => {
         e.stopPropagation();
-        if (!requireVerifiedEmail("cài đặt cảnh báo 18+ (NSFW)")) return;
+        if (!requireVerifiedEmail(translate("post.actionToggleNsfw"))) return;
         const nextNsfw = !post.isNsfw;
         setShowActionMenu(false);
-        const currentTags = post.tags || [];
-        const newTags = nextNsfw
-            ? [...currentTags.filter((t) => t.toLowerCase() !== "nsfw"), "nsfw"]
-            : currentTags.filter((t) => t.toLowerCase() !== "nsfw");
+        const newTags = buildToggleTagList(post.tags || [], "nsfw", nextNsfw);
+        await applyUpdateWithRollback(
+            { isNsfw: nextNsfw, tags: newTags },
+            { tags: newTags },
+        );
+    }, [requireVerifiedEmail, post.isNsfw, post.tags, setShowActionMenu, applyUpdateWithRollback]);
 
-        const updates: Partial<PostData> = { isNsfw: nextNsfw, tags: newTags };
-        usePostsStore.getState().updatePost(post.id, updates);
-        onEdit?.(post.id, updates);
-        try {
-            await postsApi.updatePost(post.id, { tags: newTags });
-        } catch {
-            // Local state is already updated
-        }
-    };
-
-    const handleTogglePin = async (e?: React.MouseEvent) => {
+    const handleTogglePin = useCallback(async (e?: React.MouseEvent) => {
         if (e) e.stopPropagation();
         if (!isLoggedIn) return;
-        if (!requireVerifiedEmail("ghim bài viết")) return;
-
+        if (!requireVerifiedEmail(translate("post.actionTogglePin"))) return;
         setShowActionMenu(false);
         const nextPinned = !post.pinned;
-        const updates: Partial<PostData> = { pinned: nextPinned };
-        usePostsStore.getState().updatePost(post.id, updates);
-        onEdit?.(post.id, updates);
-        try {
-            await postsApi.updatePost(post.id, { pinned: nextPinned });
-        } catch {
-            // Local state is already updated
-        }
-    };
+        await applyUpdateWithRollback(
+            { pinned: nextPinned },
+            { pinned: nextPinned },
+        );
+    }, [isLoggedIn, requireVerifiedEmail, setShowActionMenu, post.pinned, applyUpdateWithRollback]);
 
     return {
         handleDelete,

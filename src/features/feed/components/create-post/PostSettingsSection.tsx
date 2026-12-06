@@ -25,12 +25,12 @@ export const PostSettingsSection: React.FC<PostSettingsSectionProps> = ({
     isNsfw,
     onNsfwChange,
 }) => {
-    const { t, language } = useTranslation();
+    const { t } = useTranslation();
     const [isOpen, setIsOpen] = useState(false);
     const hasActiveModifiers = pinned || isSpoiler || isNsfw || !allowComments;
 
     return (
-        <div className="pt-3 border-t border-white/[0.06] shrink-0">
+        <div className="pt-3 border-t border-border/60 shrink-0">
             {/* Single-line lightweight trigger */}
             <div className="flex items-center justify-between">
                 <button
@@ -44,29 +44,29 @@ export const PostSettingsSection: React.FC<PostSettingsSectionProps> = ({
                             isOpen ? "rotate-180 text-primary" : ""
                         }`}
                     />
-                    <span>{t('feed.postSettings', { defaultValue: 'Tùy chọn bài viết' })}</span>
+                    <span>{t('feed.postSettings')}</span>
 
                     {/* Subtle inline summary badges when collapsed */}
                     {hasActiveModifiers && !isOpen && (
                         <span className="flex items-center gap-1.5 ml-2">
                             {!allowComments && (
-                                <span className="text-[10px] text-text-faint font-medium bg-white/[0.04] px-1.5 py-0.2 rounded">
-                                    {language === "vi" ? "Tắt bình luận" : "Comments off"}
+                                <span className="text-[10px] text-text-faint font-medium bg-surface-hover px-1.5 py-0.2 rounded">
+                                    {t("feed.commentsOffBadge")}
                                 </span>
                             )}
                             {isSpoiler && (
                                 <span className="text-[10px] text-amber-400 font-medium bg-amber-400/10 px-1.5 py-0.2 rounded">
-                                    Spoiler
+                                    {t("post.spoilerBadge")}
                                 </span>
                             )}
                             {isNsfw && (
                                 <span className="text-[10px] text-rose-400 font-medium bg-rose-400/10 px-1.5 py-0.2 rounded">
-                                    18+ NSFW
+                                    {t("post.nsfwShortBadge")}
                                 </span>
                             )}
                             {pinned && (
                                 <span className="text-[10px] text-primary font-medium bg-primary/10 px-1.5 py-0.2 rounded">
-                                    {language === "vi" ? "Ghim" : "Pinned"}
+                                    {t("feed.pinnedBadge")}
                                 </span>
                             )}
                         </span>
@@ -83,12 +83,12 @@ export const PostSettingsSection: React.FC<PostSettingsSectionProps> = ({
                         onClick={() => onAllowCommentsChange(!allowComments)}
                     >
                         <span className="text-xs font-medium text-text-muted hover:text-text transition-colors">
-                            {t('feed.allowComments', { defaultValue: 'Cho phép bình luận' })}
+                            {t('feed.allowComments')}
                         </span>
                         <MiniToggle
                             checked={allowComments}
                             onChange={onAllowCommentsChange}
-                            ariaLabel={t('feed.allowComments', { defaultValue: 'Cho phép bình luận' })}
+                            ariaLabel={t('feed.allowComments')}
                         />
                     </div>
 
@@ -98,12 +98,12 @@ export const PostSettingsSection: React.FC<PostSettingsSectionProps> = ({
                         onClick={() => onSpoilerChange(!isSpoiler)}
                     >
                         <span className="text-xs font-medium text-text-muted hover:text-text transition-colors">
-                            {t('feed.warningSpoiler', { defaultValue: 'Cảnh báo Spoiler' })}
+                            {t('feed.warningSpoiler')}
                         </span>
                         <MiniToggle
                             checked={isSpoiler}
                             onChange={onSpoilerChange}
-                            ariaLabel={t('feed.warningSpoiler', { defaultValue: 'Cảnh báo Spoiler' })}
+                            ariaLabel={t('feed.warningSpoiler')}
                         />
                     </div>
 
@@ -113,12 +113,12 @@ export const PostSettingsSection: React.FC<PostSettingsSectionProps> = ({
                         onClick={() => onNsfwChange(!isNsfw)}
                     >
                         <span className="text-xs font-medium text-text-muted hover:text-text transition-colors">
-                            {t('feed.warningNsfw', { defaultValue: 'Cảnh báo 18+ (NSFW)' })}
+                            {t('feed.warningNsfw')}
                         </span>
                         <MiniToggle
                             checked={isNsfw}
                             onChange={onNsfwChange}
-                            ariaLabel={t('feed.warningNsfw', { defaultValue: 'Cảnh báo 18+ (NSFW)' })}
+                            ariaLabel={t('feed.warningNsfw')}
                         />
                     </div>
 
@@ -128,12 +128,12 @@ export const PostSettingsSection: React.FC<PostSettingsSectionProps> = ({
                         onClick={() => onPinnedChange(!pinned)}
                     >
                         <span className="text-xs font-medium text-text-muted hover:text-text transition-colors">
-                            {t('feed.pinPost', { defaultValue: 'Ghim bài viết' })}
+                            {t('feed.pinPost')}
                         </span>
                         <MiniToggle
                             checked={pinned}
                             onChange={onPinnedChange}
-                            ariaLabel={t('feed.pinPost', { defaultValue: 'Ghim bài viết' })}
+                            ariaLabel={t('feed.pinPost')}
                         />
                     </div>
                 </div>

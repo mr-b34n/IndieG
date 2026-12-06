@@ -21,7 +21,7 @@ describe("useNotificationStore", () => {
       expect(notifications[0].id).toBe(notif.id);
       expect(notifications[0].message).toBe("User A commented on your post");
       expect(notifications[0].isRead).toBe(false);
-      expect(notifications[0].title).toBe("Bình luận mới trên bài viết");
+      expect(notifications[0].title).toBe("New comment on your post");
       expect(notifications[0].userId).toBe("user-current");
     });
 

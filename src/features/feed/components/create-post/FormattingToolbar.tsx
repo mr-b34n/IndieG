@@ -16,31 +16,30 @@ export const FormattingToolbar: React.FC<FormattingToolbarProps> = ({
     showPreview = true,
     onTogglePreview,
 }) => {
-    const { language } = useTranslation();
-    const isVi = language === "vi";
+    const { t } = useTranslation();
     return (
         <div className="flex items-center justify-between gap-2 py-1 px-1.5 bg-surface-hover/40 border border-border/40 rounded-lg text-text-muted overflow-x-auto scrollbar-none">
             <div className="flex items-center gap-1 shrink-0">
                 <button
                     type="button"
-                    onClick={() => onFormat("**", "**", isVi ? "in đậm" : "bold")}
-                    title={isVi ? "In đậm (Bold)" : "Bold"}
+                    onClick={() => onFormat("**", "**", t("feed.toolbar.boldPlaceholder"))}
+                    title={t("feed.toolbar.boldTitle")}
                     className="w-7 h-7 rounded flex items-center justify-center hover:bg-surface-hover hover:text-text transition-colors text-xs font-bold cursor-pointer"
                 >
                     <FontAwesomeIcon icon={faBold} />
                 </button>
                 <button
                     type="button"
-                    onClick={() => onFormat("*", "*", isVi ? "nghiêng" : "italic")}
-                    title={isVi ? "In nghiêng (Italic)" : "Italic"}
+                    onClick={() => onFormat("*", "*", t("feed.toolbar.italicPlaceholder"))}
+                    title={t("feed.toolbar.italicTitle")}
                     className="w-7 h-7 rounded flex items-center justify-center hover:bg-surface-hover hover:text-text transition-colors text-xs italic cursor-pointer"
                 >
                     <FontAwesomeIcon icon={faItalic} />
                 </button>
                 <button
                     type="button"
-                    onClick={() => onFormat("~~", "~~", isVi ? "gạch ngang" : "strikethrough")}
-                    title={isVi ? "Gạch ngang (Strikethrough)" : "Strikethrough"}
+                    onClick={() => onFormat("~~", "~~", t("feed.toolbar.strikePlaceholder"))}
+                    title={t("feed.toolbar.strikeTitle")}
                     className="w-7 h-7 rounded flex items-center justify-center hover:bg-surface-hover hover:text-text transition-colors text-xs cursor-pointer"
                 >
                     <FontAwesomeIcon icon={faStrikethrough} />
@@ -48,24 +47,24 @@ export const FormattingToolbar: React.FC<FormattingToolbarProps> = ({
                 <span className="w-[1px] h-3.5 bg-border/60 mx-0.5" />
                 <button
                     type="button"
-                    onClick={() => onFormat("\n- ", "", isVi ? "mục danh sách" : "list item")}
-                    title={isVi ? "Danh sách (List)" : "List"}
+                    onClick={() => onFormat("\n- ", "", t("feed.toolbar.listPlaceholder"))}
+                    title={t("feed.toolbar.listTitle")}
                     className="w-7 h-7 rounded flex items-center justify-center hover:bg-surface-hover hover:text-text transition-colors text-xs cursor-pointer"
                 >
                     <FontAwesomeIcon icon={faListUl} />
                 </button>
                 <button
                     type="button"
-                    onClick={() => onFormat("[", "](https://)", isVi ? "tiêu đề liên kết" : "link title")}
-                    title={isVi ? "Gắn liên kết (Link)" : "Link"}
+                    onClick={() => onFormat("[", "](https://)", t("feed.toolbar.linkPlaceholder"))}
+                    title={t("feed.toolbar.linkTitle")}
                     className="w-7 h-7 rounded flex items-center justify-center hover:bg-surface-hover hover:text-text transition-colors text-xs cursor-pointer"
                 >
                     <FontAwesomeIcon icon={faLink} />
                 </button>
                 <button
                     type="button"
-                    onClick={() => onFormat("\n> ", "", isVi ? "trích dẫn" : "quote")}
-                    title={isVi ? "Trích dẫn (Quote)" : "Quote"}
+                    onClick={() => onFormat("\n> ", "", t("feed.toolbar.quotePlaceholder"))}
+                    title={t("feed.toolbar.quoteTitle")}
                     className="w-7 h-7 rounded flex items-center justify-center hover:bg-surface-hover hover:text-text transition-colors text-xs cursor-pointer"
                 >
                     <FontAwesomeIcon icon={faQuoteLeft} />
@@ -76,7 +75,7 @@ export const FormattingToolbar: React.FC<FormattingToolbarProps> = ({
                         <button
                             type="button"
                             onClick={onAddImage}
-                            title={isVi ? "Tải lên hình ảnh" : "Upload image"}
+                            title={t("feed.toolbar.uploadImageTitle")}
                             className="w-7 h-7 rounded flex items-center justify-center hover:bg-surface-hover hover:text-text transition-colors text-xs cursor-pointer"
                         >
                             <FontAwesomeIcon icon={faImage} />
@@ -96,7 +95,7 @@ export const FormattingToolbar: React.FC<FormattingToolbarProps> = ({
                     }`}
                 >
                     <FontAwesomeIcon icon={showPreview ? faEye : faEyeSlash} className="text-[10px]" />
-                    <span>{showPreview ? (isVi ? "Xem trước: Bật" : "Preview: On") : (isVi ? "Xem trước: Tắt" : "Preview: Off")}</span>
+                    <span>{showPreview ? t("feed.toolbar.previewOn") : t("feed.toolbar.previewOff")}</span>
                 </button>
             )}
         </div>

@@ -10,6 +10,7 @@ describe('Danger Modal Validation (Bilingual)', () => {
             expect(isDangerConfirmationValid('deactivate', 'TAM NGUNG')).toBe(true);
             expect(isDangerConfirmationValid('deactivate', 'tam ngung')).toBe(true);
             expect(isDangerConfirmationValid('deactivate', '  Tam Ngung  ')).toBe(true);
+            expect(isDangerConfirmationValid('deactivate', 'TẠM  NGƯNG')).toBe(true);
         });
 
         it('should accept English phrase "DEACTIVATE" in any case and with whitespace', () => {
@@ -31,6 +32,7 @@ describe('Danger Modal Validation (Bilingual)', () => {
             expect(isDangerConfirmationValid('delete', 'XOA TAI KHOAN')).toBe(true);
             expect(isDangerConfirmationValid('delete', 'xoa tai khoan')).toBe(true);
             expect(isDangerConfirmationValid('delete', '  Xoa Tai Khoan  ')).toBe(true);
+            expect(isDangerConfirmationValid('delete', 'XÓA  TÀI  KHOẢN')).toBe(true);
         });
 
         it('should accept English phrase "DELETE ACCOUNT" in any case and with whitespace', () => {

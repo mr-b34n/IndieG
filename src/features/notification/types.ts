@@ -28,6 +28,7 @@ export interface NotificationState {
     markAsRead: (id: string) => void;
     markAllAsRead: (userId?: string) => void;
     deleteNotification: (id: string) => void;
+    clearRead: () => void;
     clearAll: () => void;
     setNotifications: (notifications: NotificationItem[]) => void;
     isOpen?: boolean;

@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { AppIcon as FontAwesomeIcon } from "@/shared/components/ui/Icon";
 import {
     Warning as faTriangleExclamation,
@@ -17,7 +18,6 @@ export interface TransferCandidate {
 interface CommunityDangerZoneProps {
     communityName: string;
     membersCount: number;
-    isVi: boolean;
     t: TranslateFn;
     transferCandidates: TransferCandidate[];
     isTransferModalOpen: boolean;
@@ -39,7 +39,6 @@ interface CommunityDangerZoneProps {
 export function CommunityDangerZone({
     communityName,
     membersCount,
-    isVi,
     t,
     transferCandidates,
     isTransferModalOpen,
@@ -57,12 +56,29 @@ export function CommunityDangerZone({
     onDeleteConfirmNameChange,
     onConfirmDelete,
 }: CommunityDangerZoneProps) {
+    const isDeleteNameMatched =
+        deleteConfirmName.trim().toLowerCase() === communityName.trim().toLowerCase();
+
+    useEffect(() => {
+        if (!isTransferModalOpen && !isDeleteModalOpen) return;
+        const handleKeyDown = (e: KeyboardEvent) => {
+            if (e.key !== "Escape") return;
+            if (isTransferModalOpen && !isTransferring) {
+                onCloseTransferModal();
+            } else if (isDeleteModalOpen && !isDeleting) {
+                onCloseDeleteModal();
+            }
+        };
+        window.addEventListener("keydown", handleKeyDown);
+        return () => window.removeEventListener("keydown", handleKeyDown);
+    }, [isTransferModalOpen, isDeleteModalOpen, isTransferring, isDeleting, onCloseTransferModal, onCloseDeleteModal]);
+
     return (
         <>
             <div className="p-4 rounded-[6px] bg-rose-950/20 border border-rose-500/30 flex flex-col gap-4 mt-2">
                 <div className="flex items-center gap-2 text-rose-400">
                     <FontAwesomeIcon icon={faTriangleExclamation} className="text-sm" />
-                    <span className="text-xs font-mono font-bold uppercase tracking-wider">DANGER ZONE</span>
+                    <span className="text-xs font-mono font-bold uppercase tracking-wider">{t("hub.dangerZoneTitle")}</span>
                 </div>
 
                 <div className="divide-y divide-rose-500/20">
@@ -102,8 +118,16 @@ export function CommunityDangerZone({
             </div>
 
             {isTransferModalOpen && (
-                <div className="fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4 animate-fade-in backdrop-blur-xs">
-                    <div className="w-full max-w-md bg-surface border border-amber-500/40 rounded-[8px] p-5 shadow-2xl flex flex-col gap-4">
+                <div
+                    onClick={() => {
+                        if (!isTransferring) onCloseTransferModal();
+                    }}
+                    className="fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4 animate-fade-in backdrop-blur-xs"
+                >
+                    <div
+                        onClick={(e) => e.stopPropagation()}
+                        className="w-full max-w-md bg-surface border border-amber-500/40 rounded-[8px] p-5 shadow-2xl flex flex-col gap-4"
+                    >
                         <div className="flex items-center justify-between">
                             <div className="flex items-center gap-2 text-amber-400">
                                 <FontAwesomeIcon icon={faCrown} />
@@ -131,12 +155,8 @@ export function CommunityDangerZone({
                             >
                                 <option value="">
                                     {transferCandidates.length === 0
-                                        ? isVi
-                                            ? "Chưa có thành viên nào khác để chuyển giao"
-                                            : "No other eligible members"
-                                        : isVi
-                                          ? "-- Chọn thành viên --"
-                                          : "-- Select member --"}
+                                        ? t("hub.noTransferCandidates")
+                                        : t("hub.selectMemberOption")}
                                 </option>
                                 {transferCandidates.map((c) => (
                                     <option key={c.id} value={c.id}>
@@ -161,9 +181,7 @@ export function CommunityDangerZone({
                                 className="px-4 py-1.5 rounded-[4px] bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-xs font-bold text-black transition-colors cursor-pointer"
                             >
                                 {isTransferring
-                                    ? isVi
-                                        ? "Đang chuyển..."
-                                        : "Transferring..."
+                                    ? t("hub.transferring")
                                     : t("hub.communitymanagesettings_250")}
                             </button>
                         </div>
@@ -172,8 +190,16 @@ export function CommunityDangerZone({
             )}
 
             {isDeleteModalOpen && (
-                <div className="fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4 animate-fade-in backdrop-blur-xs">
-                    <div className="w-full max-w-md bg-surface border border-rose-500/50 rounded-[8px] p-5 shadow-2xl flex flex-col gap-4">
+                <div
+                    onClick={() => {
+                        if (!isDeleting) onCloseDeleteModal();
+                    }}
+                    className="fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4 animate-fade-in backdrop-blur-xs"
+                >
+                    <div
+                        onClick={(e) => e.stopPropagation()}
+                        className="w-full max-w-md bg-surface border border-rose-500/50 rounded-[8px] p-5 shadow-2xl flex flex-col gap-4"
+                    >
                         <div className="flex items-center justify-between">
                             <div className="flex items-center gap-2 text-rose-400">
                                 <FontAwesomeIcon icon={faTrashCan} />
@@ -191,16 +217,12 @@ export function CommunityDangerZone({
                         </div>
 
                         <div className="p-3 bg-rose-500/10 border border-rose-500/30 rounded text-xs text-rose-300 leading-relaxed">
-                            {isVi
-                                ? `CẢNH BÁO: Thao tác này sẽ xóa vĩnh viễn "${communityName}" cùng toàn bộ dữ liệu liên quan (${membersCount} thành viên).`
-                                : `WARNING: This will permanently erase "${communityName}" and its related data (${membersCount} members).`}
+                            {t("hub.deleteWarning", { name: communityName, count: membersCount })}
                         </div>
 
                         <div className="flex flex-col gap-1.5">
                             <label className="text-xs text-text-muted">
-                                {isVi
-                                    ? `Để xác nhận, vui lòng nhập chính xác tên cộng đồng: "${communityName}"`
-                                    : `To confirm, please type the community name: "${communityName}"`}
+                                {t("hub.deleteConfirmPrompt", { name: communityName })}
                             </label>
                             <input
                                 type="text"
@@ -221,14 +243,12 @@ export function CommunityDangerZone({
                             </button>
                             <button
                                 type="button"
-                                disabled={isDeleting}
+                                disabled={isDeleting || !isDeleteNameMatched}
                                 onClick={onConfirmDelete}
-                                className="px-4 py-1.5 rounded-[4px] bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-xs font-bold text-white transition-colors cursor-pointer"
+                                className="px-4 py-1.5 rounded-[4px] bg-rose-600 hover:bg-rose-700 disabled:opacity-50 disabled:cursor-not-allowed text-xs font-bold text-white transition-colors cursor-pointer"
                             >
                                 {isDeleting
-                                    ? isVi
-                                        ? "Đang xóa..."
-                                        : "Deleting..."
+                                    ? t("hub.deleting")
                                     : t("hub.communitymanagesettings_254")}
                             </button>
                         </div>

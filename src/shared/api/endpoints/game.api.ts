@@ -10,7 +10,11 @@ export const gamesApi = {
         apiRequest<GameDto>("/games", { method: "POST", body: data }),
 
     getAll: (params?: GetGamesParams) =>
-        apiRequest<GameDto[] | { items: GameDto[]; total?: number }>("/games", { method: "GET", params: sanitizePaginationParams(params, 50) }),
+        apiRequest<
+            | GameDto[]
+            | { data: GameDto[]; total?: number; page?: number; limit?: number }
+            | { items: GameDto[]; total?: number }
+        >("/games", { method: "GET", params: sanitizePaginationParams(params, 50) }),
 
     getFeatured: () =>
         apiRequest<GameDto[]>("/games/featured", { method: "GET" }),
@@ -91,32 +95,8 @@ export const libraryGamesApi = {
     getByUserId: (userId: string) =>
         apiRequest<LibraryGameDto[]>(`/users/${encodeURIComponent(userId)}/library-games`, { method: "GET" }),
 
-    getMyLibrary: () => {
-        let userId: string | undefined;
-        if (typeof window !== "undefined") {
-            const token =
-                localStorage.getItem("ludon_access_token") ||
-                localStorage.getItem("indieg_access_token") ||
-                localStorage.getItem("access_token");
-            if (token) {
-                try {
-                    const parts = token.split(".");
-                    if (parts.length === 3) {
-                        const payload = JSON.parse(atob(parts[1].replace(/-/g, "+").replace(/_/g, "/"))) as { sub?: string };
-                        if (typeof payload?.sub === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(payload.sub)) {
-                            userId = payload.sub;
-                        }
-                    }
-                } catch {
-                    // Ignore parse error
-                }
-            }
-        }
-        if (!userId) {
-            return Promise.resolve([]);
-        }
-        return libraryGamesApi.getByUserId(userId);
-    },
+    getMyLibrary: () =>
+        apiRequest<LibraryGameDto[]>("/library-games/me", { method: "GET" }),
 
     getById: (id: string) =>
         apiRequest<LibraryGameDto>(`/library-games/${encodeURIComponent(id)}`, { method: "GET" }),
@@ -124,8 +104,8 @@ export const libraryGamesApi = {
     create: (data: CreateLibraryGameDto) =>
         apiRequest<LibraryGameDto>("/library-games", { method: "POST", body: data }),
 
-    sync: (data?: Record<string, unknown>) =>
-        apiRequest<unknown>("/library-games/sync", { method: "POST", body: data || {} }),
+    sync: (data: CreateLibraryGameDto) =>
+        apiRequest<LibraryGameDto>("/library-games/sync", { method: "POST", body: data }),
 
     update: (id: string, data: UpdateLibraryGameDto) =>
         apiRequest<LibraryGameDto>(`/library-games/${encodeURIComponent(id)}`, { method: "PATCH", body: data }),

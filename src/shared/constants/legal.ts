@@ -112,6 +112,29 @@ export const LEGAL_DOCS = {
                 },
             ],
         },
+        cookies: {
+            title: "Chính sách Cookie",
+            lastUpdated: "Cập nhật lần cuối: Tháng 10, 2026",
+            intro: "Ludon sử dụng cookie và bộ nhớ cục bộ của trình duyệt để duy trì phiên đăng nhập an toàn và ghi nhớ tùy chọn giao diện của bạn.",
+            sections: [
+                {
+                    id: "essential",
+                    title: "1. Cookie & Lưu Trữ Thiết Yếu",
+                    content: [
+                        "Duy trì trạng thái đăng nhập, bảo vệ phiên làm việc và chống giả mạo yêu cầu (CSRF).",
+                        "Lưu bản nháp bài viết chưa đăng và lịch sử tìm kiếm gần đây ngay trên thiết bị của bạn."
+                    ],
+                },
+                {
+                    id: "preferences",
+                    title: "2. Cookie Tùy Chọn Giao Diện",
+                    content: [
+                        "Ghi nhớ chế độ hiển thị Sáng/Tối/Theo hệ thống và ngôn ngữ bạn đã chọn.",
+                        "Bạn có thể xóa cookie hoặc dữ liệu trang web bất kỳ lúc nào trong phần cài đặt trình duyệt."
+                    ],
+                },
+            ],
+        },
     },
     en: {
         terms: {
@@ -213,7 +236,30 @@ export const LEGAL_DOCS = {
                 },
             ],
         },
+        cookies: {
+            title: "Cookie Policy",
+            lastUpdated: "Last updated: October 2026",
+            intro: "Ludon uses essential cookies and local browser storage to keep your session secure and remember your interface preferences.",
+            sections: [
+                {
+                    id: "essential",
+                    title: "1. Essential Cookies & Local Storage",
+                    content: [
+                        "Keep you signed in, protect session integrity, and prevent unauthorized requests.",
+                        "Store unsent post drafts and recent search history locally on your device."
+                    ],
+                },
+                {
+                    id: "preferences",
+                    title: "2. Preference Storage",
+                    content: [
+                        "Remember your selected Dark/Light/System theme and display language.",
+                        "You can clear cookies and site data at any time through your browser settings."
+                    ],
+                },
+            ],
+        },
     },
 } as const;
 
-export type LegalDocType = "terms" | "privacy";
+export type LegalDocType = "terms" | "privacy" | "cookies";

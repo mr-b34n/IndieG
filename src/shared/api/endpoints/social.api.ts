@@ -1,6 +1,6 @@
 import { apiRequest } from "../client";
 import { sanitizePaginationParams, type ApiPaginationMeta } from "../extractors";
-import type { BookmarkDto, BookmarkTargetType, CheckBookmarkParams, ConversationDto, CreateBookmarkDto, CreateFriendshipRequestDto, CreateGuestbookCommentDto, CreateSquadDto, DirectMessageDto, FriendshipDto, FriendshipStatusDto, GuestbookCommentDto, SquadDto, SquadStatus, UpdateGuestbookCommentDto } from "../types/social.types";
+import type { BookmarkDto, BookmarkTargetType, CheckBookmarkParams, ConversationDto, CreateBookmarkDto, CreateFriendshipRequestDto, CreateGuestbookCommentDto, CreateSquadDto, DirectMessageDto, FriendshipDto, FriendshipStatusDto, GuestbookCommentDto, SquadDto, SquadGameSummaryDto, SquadStatus, SquadVoiceChannel, UpdateGuestbookCommentDto, UpdateSquadAccessDto } from "../types/social.types";
 
 // =========================================================================
 // 14. GUESTBOOK SERVICES (/profiles/{profileId}/guestbook-comments/*)
@@ -114,10 +114,13 @@ export const messagesApi = {
             { method: "GET", params: sanitizePaginationParams(params, 50) }
         ),
 
-    sendMessage: (conversationId: string, content: string) =>
+    sendMessage: (conversationId: string, content: string, squadId?: string) =>
         apiRequest<DirectMessageDto>(
             `/messages/conversations/${encodeURIComponent(conversationId)}/messages`,
-            { method: "POST", body: { content } }
+            {
+                method: "POST",
+                body: squadId ? { content, squadId } : { content },
+            }
         ),
 
     markAsRead: (conversationId: string) =>
@@ -147,11 +150,15 @@ export const squadsApi = {
         region?: string;
         q?: string;
         status?: SquadStatus;
+        voiceChannel?: SquadVoiceChannel;
     }) =>
         apiRequest<{ data: SquadDto[]; meta: ApiPaginationMeta }>("/squads", {
             method: "GET",
             params: sanitizePaginationParams(params, 50),
         }),
+
+    getGamesSummary: () =>
+        apiRequest<SquadGameSummaryDto[]>("/squads/games", { method: "GET" }),
 
     getMine: () =>
         apiRequest<SquadDto[]>("/squads/me", { method: "GET" }),
@@ -178,6 +185,12 @@ export const squadsApi = {
         apiRequest<SquadDto>(`/squads/${encodeURIComponent(id)}/status`, {
             method: "PATCH",
             body: { status },
+        }),
+
+    updateAccess: (id: string, data: UpdateSquadAccessDto) =>
+        apiRequest<SquadDto>(`/squads/${encodeURIComponent(id)}/access`, {
+            method: "PATCH",
+            body: data,
         }),
 
     remove: (id: string) =>

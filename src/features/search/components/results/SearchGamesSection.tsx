@@ -30,7 +30,7 @@ export function SearchGamesSection({
         <div className="flex flex-col gap-2.5">
             <div className="flex items-baseline justify-between">
                 <h2 className="text-xs font-semibold uppercase tracking-wider text-text-muted">
-                    {t("search.gamesTitle", { defaultValue: "Game" })}
+                    {t("search.gamesTitle")}
                 </h2>
                 {showViewAll && (
                     <button
@@ -38,22 +38,29 @@ export function SearchGamesSection({
                         onClick={onViewAll}
                         className="text-xs text-text-muted hover:text-text transition-colors cursor-pointer"
                     >
-                        {t("search.viewAllWithCount", {
-                            count: totalGames,
-                            defaultValue: `Xem tất cả (${totalGames})`,
-                        })}
+                        {t("search.viewAllWithCount", { count: totalGames })}
                     </button>
                 )}
             </div>
 
             <div className="flex flex-col gap-1.5">
                 {games.map((game) => {
-                    const isFollowed = followedSlugs.includes(game.slug);
+                    const normalizedSlug = game.slug.trim().toLowerCase();
+                    const isFollowed = followedSlugs.some((s) => s.trim().toLowerCase() === normalizedSlug);
+                    const followLabel = isFollowed ? t("game.followed") : t("game.follow");
                     return (
                         <div
                             key={game.id}
+                            role="button"
+                            tabIndex={0}
                             onClick={() => onOpenGame(game.slug)}
-                            className="group flex items-center justify-between p-2.5 rounded-xl bg-surface hover:bg-surface-hover transition-colors cursor-pointer"
+                            onKeyDown={(e) => {
+                                if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+                                    e.preventDefault();
+                                    onOpenGame(game.slug);
+                                }
+                            }}
+                            className="group flex items-center justify-between p-2.5 rounded-xl bg-surface hover:bg-surface-hover transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
                         >
                             <div className="flex items-center gap-3 min-w-0">
                                 <div className="w-14 h-9 sm:w-16 sm:h-10 rounded-lg overflow-hidden shrink-0 bg-surface-inner">
@@ -93,6 +100,8 @@ export function SearchGamesSection({
 
                             <button
                                 type="button"
+                                aria-label={followLabel}
+                                title={followLabel}
                                 onClick={(e) => {
                                     e.stopPropagation();
                                     onToggleFollow(game.slug);
@@ -105,9 +114,7 @@ export function SearchGamesSection({
                             >
                                 {isFollowed ? <Check className="w-3 h-3" /> : <Plus className="w-3 h-3" />}
                                 <span className="hidden sm:inline">
-                                    {isFollowed
-                                        ? t("game.followed", { defaultValue: "Đã theo dõi" })
-                                        : t("game.follow", { defaultValue: "Theo dõi" })}
+                                    {followLabel}
                                 </span>
                             </button>
                         </div>

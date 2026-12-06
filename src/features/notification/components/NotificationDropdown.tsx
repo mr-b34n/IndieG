@@ -1,12 +1,15 @@
-import { useState, useRef, useEffect } from "react";
+import { useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { AppIcon as FontAwesomeIcon } from "@/shared/components/ui/Icon";
-import { UserAvatar, isRealAvatarUrl } from "@/shared/components/ui/UserAvatar";
+import { UserAvatar } from "@/shared/components/ui/UserAvatar";
+import { TabBar } from "@/shared/components/ui/TabBar";
+import { isRealAvatarUrl } from "@/shared/components/ui/avatarUtils";
 import { Heart as faHeart, Chat as faComment, At as faAt, UserPlus as faUserPlus, Bell as faBell, Megaphone as faBullhorn, Checks as faCheckDouble, Trash as faTrash, X as faXmark, Circle as faCircle } from "@phosphor-icons/react";
 import { useTranslation } from "@/shared/hooks/useTranslate";
 import { useNotificationStore } from "../store/useNotificationStore";
 import { notificationApi } from "../api/notificationApi";
 import type { NotificationItem, NotificationType } from "../types";
+import { sanitizeUrl } from "@/shared/utils/sanitizeHtml";
 
 interface NotificationDropdownProps {
     onClose: () => void;
@@ -15,38 +18,32 @@ interface NotificationDropdownProps {
 export function NotificationDropdown({ onClose }: NotificationDropdownProps) {
     const { t } = useTranslation();
     const [filter, setFilter] = useState<"all" | "unread">("all");
-    const dropdownRef = useRef<HTMLDivElement>(null);
     const navigate = useNavigate();
 
     const notifications = useNotificationStore((state) => state.notifications);
-    const clearAll = useNotificationStore((state) => state.clearAll);
+    const clearRead = useNotificationStore((state) => state.clearRead);
 
     const unreadCount = notifications.filter((n) => !n.isRead).length;
+    const readCount = notifications.length - unreadCount;
     const filteredNotifications = filter === "all"
         ? notifications
         : notifications.filter((n) => !n.isRead);
-
-    useEffect(() => {
-        const handleClickOutside = (event: MouseEvent) => {
-            if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
-                onClose();
-            }
-        };
-        document.addEventListener("mousedown", handleClickOutside);
-        return () => document.removeEventListener("mousedown", handleClickOutside);
-    }, [onClose]);
 
     const handleItemClick = (item: NotificationItem) => {
         if (!item.isRead) {
             void notificationApi.markAsRead(item.id);
         }
         if (item.link) {
-            if (item.link.startsWith("/")) {
+            if (item.link.startsWith("/") && !item.link.startsWith("//")) {
                 navigate({ to: item.link as never });
+                onClose();
             } else {
-                window.open(item.link, "_blank", "noopener,noreferrer");
+                const safeUrl = sanitizeUrl(item.link, true);
+                if (safeUrl) {
+                    window.open(safeUrl, "_blank", "noopener,noreferrer");
+                    onClose();
+                }
             }
-            onClose();
         }
     };
 
@@ -70,7 +67,6 @@ export function NotificationDropdown({ onClose }: NotificationDropdownProps) {
 
     return (
         <div
-            ref={dropdownRef}
             className="fixed sm:absolute top-14 sm:top-12 right-2 sm:right-0 w-[calc(100vw-1rem)] sm:w-96 max-h-[80vh] bg-surface border border-border rounded-2xl shadow-2xl z-50 flex flex-col overflow-hidden animate-slide-up"
         >
             <div className="flex items-center justify-between px-4 py-3 border-b border-border bg-surface-hover/50">
@@ -85,6 +81,7 @@ export function NotificationDropdown({ onClose }: NotificationDropdownProps) {
                 <div className="flex items-center gap-1">
                     {unreadCount > 0 && (
                         <button
+                            type="button"
                             onClick={() => void notificationApi.markAllAsRead()}
                             title={t('notification.markAllRead')}
                             className="p-1.5 text-xs font-semibold text-primary hover:bg-primary/10 rounded-lg transition-colors flex items-center gap-1 cursor-pointer"
@@ -94,7 +91,9 @@ export function NotificationDropdown({ onClose }: NotificationDropdownProps) {
                         </button>
                     )}
                     <button
+                        type="button"
                         onClick={onClose}
+                        aria-label={t('common.close')}
                         className="w-7 h-7 rounded-full hover:bg-border/50 text-text-muted hover:text-text flex items-center justify-center text-sm transition-colors cursor-pointer ml-1"
                     >
                         <FontAwesomeIcon icon={faXmark} />
@@ -102,27 +101,18 @@ export function NotificationDropdown({ onClose }: NotificationDropdownProps) {
                 </div>
             </div>
 
-            <div className="flex items-center gap-2 px-4 py-2 border-b border-border bg-surface/80 text-xs font-semibold">
-                <button
-                    onClick={() => setFilter("all")}
-                    className={`px-3 py-1 rounded-full transition-colors cursor-pointer ${
-                        filter === "all"
-                            ? "bg-primary text-white"
-                            : "bg-bg text-text-muted hover:text-text"
-                    }`}
-                >
-                    {t('notification.all', { count: notifications.length })}
-                </button>
-                <button
-                    onClick={() => setFilter("unread")}
-                    className={`px-3 py-1 rounded-full transition-colors cursor-pointer ${
-                        filter === "unread"
-                            ? "bg-primary text-white"
-                            : "bg-bg text-text-muted hover:text-text"
-                    }`}
-                >
-                    {t('notification.unreadCount', { count: unreadCount })}
-                </button>
+            <div className="px-4 py-2 border-b border-border bg-surface/80">
+                <TabBar<"all" | "unread">
+                    items={[
+                        { id: "all", label: t('common.all') },
+                        { id: "unread", label: t('notification.unread') },
+                    ]}
+                    value={filter}
+                    onChange={setFilter}
+                    ariaLabel={t('notification.filterAria', { defaultValue: "Notification filter" })}
+                    variant="pill"
+                    size="sm"
+                />
             </div>
 
             <div className="flex-1 overflow-y-auto divide-y divide-border/40 scrollbar-thin max-h-[60vh]">
@@ -185,12 +175,14 @@ export function NotificationDropdown({ onClose }: NotificationDropdownProps) {
                                     </span>
                                 )}
                                 <button
+                                    type="button"
                                     onClick={(e) => {
                                         e.stopPropagation();
                                         void notificationApi.deleteNotification(item.id);
                                     }}
                                     title={t('notification.deleteTitle')}
-                                    className="opacity-0 group-hover:opacity-100 p-1 text-text-faint hover:text-like transition-opacity text-xs cursor-pointer"
+                                    aria-label={t('notification.deleteTitle')}
+                                    className="opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 p-1 text-text-faint hover:text-like transition-opacity text-xs cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
                                 >
                                     <FontAwesomeIcon icon={faTrash} />
                                 </button>
@@ -203,13 +195,15 @@ export function NotificationDropdown({ onClose }: NotificationDropdownProps) {
             {notifications.length > 0 && (
                 <div className="p-2 border-t border-border bg-surface-hover/30 flex justify-between items-center text-xs">
                     <button
+                        type="button"
+                        disabled={readCount === 0}
                         onClick={() => {
-                            clearAll();
+                            clearRead();
                             void notificationApi.clearReadNotifications();
                         }}
-                        className="text-text-faint hover:text-like transition-colors px-2 py-1 rounded cursor-pointer"
+                        className="text-text-faint hover:text-like disabled:opacity-40 disabled:cursor-not-allowed transition-colors px-2 py-1 rounded cursor-pointer"
                     >
-                        {t('notification.deleteAll')}
+                        {t('notification.clearRead', { defaultValue: 'Clear Read' })}
                     </button>
                     <span className="text-text-faint text-[11px] px-2">
                         {t('notification.clickToView')}

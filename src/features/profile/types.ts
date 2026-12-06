@@ -25,6 +25,8 @@ export interface GearCategory {
 
 export interface LibraryGame {
     id?: string | number;
+    gameAppid?: string | null;
+    slug?: string | null;
     name: string;
     logo: string;
     coverUrl?: string;

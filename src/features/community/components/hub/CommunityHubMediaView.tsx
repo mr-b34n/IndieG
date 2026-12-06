@@ -1,10 +1,15 @@
 import { useTranslation } from "@/shared/hooks/useTranslate";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AppIcon as FontAwesomeIcon } from "@/shared/components/ui/Icon";
-import { Chat as faComment, ArrowUp as faArrowUp, ArrowDown as faArrowDown, ArrowsOut as faExpand, X as faXmark } from "@phosphor-icons/react";
+import { Chat as faComment, ArrowUp as faArrowUp, ArrowDown as faArrowDown, ArrowsOut as faExpand, X as faXmark, ImageBroken as faImageBroken } from "@phosphor-icons/react";
+import { useAuthStore } from "@/features/auth";
+import { useVotePostMutation, useDeleteVotePostMutation } from "@/shared/api/useQueries";
+import { toast } from "@/shared/store/useToastStore";
+import { useQueryClient } from "@tanstack/react-query";
 
 export interface MediaItem {
     id: string;
+    postId?: string;
     title: string;
     imageUrl: string;
     authorName: string;
@@ -17,52 +22,100 @@ interface CommunityHubMediaViewProps {
     communityName: string;
     mediaItems: MediaItem[];
     onItemClick?: (id: string) => void;
-    isVi: boolean;
 }
 
 export const CommunityHubMediaView = ({
     communityName,
     mediaItems,
-    isVi,
+    onItemClick,
 }: CommunityHubMediaViewProps) => {
     const { t } = useTranslation();
-    const [selectedImage, setSelectedImage] = useState<MediaItem | null>(null);
+    const queryClient = useQueryClient();
+    const requireVerifiedEmail = useAuthStore((state) => state.requireVerifiedEmail);
+    const voteMutation = useVotePostMutation();
+    const deleteVoteMutation = useDeleteVotePostMutation();
 
+    const [selectedImage, setSelectedImage] = useState<MediaItem | null>(null);
+    const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
     const [likes, setLikes] = useState<Record<string, { count: number; liked: boolean }>>({});
     const [downvotes, setDownvotes] = useState<Record<string, boolean>>({});
 
-    const handleLike = (e: React.MouseEvent, item: MediaItem) => {
+    useEffect(() => {
+        if (!selectedImage) return;
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key === "Escape") setSelectedImage(null);
+        };
+        window.addEventListener("keydown", onKeyDown);
+        return () => window.removeEventListener("keydown", onKeyDown);
+    }, [selectedImage]);
+
+    const handleLike = async (e: React.MouseEvent, item: MediaItem) => {
         e.stopPropagation();
-        setLikes((prev) => {
-            const current = prev[item.id] || { count: item.likesCount, liked: false };
-            const liked = !current.liked;
-            return {
-                ...prev,
-                [item.id]: {
-                    count: liked ? current.count + 1 : Math.max(0, current.count - 1),
-                    liked,
-                },
-            };
-        });
-        if (downvotes[item.id]) {
-            setDownvotes((prev) => ({ ...prev, [item.id]: false }));
+        if (!requireVerifiedEmail(t("post.verifyEmailVote", { defaultValue: "thả cảm xúc bài viết" }))) return;
+        const key = item.postId || item.id;
+        const prevLike = likes[key] || { count: item.likesCount, liked: false };
+        const prevDownvote = Boolean(downvotes[key]);
+        const nextLiked = !prevLike.liked;
+
+        setLikes((prev) => ({
+            ...prev,
+            [key]: {
+                count: nextLiked ? prevLike.count + 1 : Math.max(0, prevLike.count - 1),
+                liked: nextLiked,
+            },
+        }));
+        if (prevDownvote) {
+            setDownvotes((prev) => ({ ...prev, [key]: false }));
+        }
+
+        if (item.postId) {
+            try {
+                if (nextLiked) {
+                    await voteMutation.mutateAsync({ postId: item.postId, voteType: 1 });
+                } else {
+                    await deleteVoteMutation.mutateAsync(item.postId);
+                }
+                void queryClient.invalidateQueries({ queryKey: ["posts"] });
+            } catch {
+                setLikes((prev) => ({ ...prev, [key]: prevLike }));
+                setDownvotes((prev) => ({ ...prev, [key]: prevDownvote }));
+                toast.error(t("common.actionFailed", { defaultValue: "Thao tác thất bại, vui lòng thử lại." }));
+            }
         }
     };
 
-    const handleDownvote = (e: React.MouseEvent, item: MediaItem) => {
+    const handleDownvote = async (e: React.MouseEvent, item: MediaItem) => {
         e.stopPropagation();
-        setDownvotes((prev) => ({
-            ...prev,
-            [item.id]: !prev[item.id],
-        }));
-        if (likes[item.id]?.liked) {
+        if (!requireVerifiedEmail(t("post.verifyEmailVote", { defaultValue: "thả cảm xúc bài viết" }))) return;
+        const key = item.postId || item.id;
+        const prevLike = likes[key] || { count: item.likesCount, liked: false };
+        const prevDownvote = Boolean(downvotes[key]);
+        const nextDownvote = !prevDownvote;
+
+        setDownvotes((prev) => ({ ...prev, [key]: nextDownvote }));
+        if (prevLike.liked) {
             setLikes((prev) => ({
                 ...prev,
-                [item.id]: {
-                    count: Math.max(0, (prev[item.id]?.count || item.likesCount) - 1),
+                [key]: {
+                    count: Math.max(0, prevLike.count - 1),
                     liked: false,
                 },
             }));
+        }
+
+        if (item.postId) {
+            try {
+                if (nextDownvote) {
+                    await voteMutation.mutateAsync({ postId: item.postId, voteType: -1 });
+                } else {
+                    await deleteVoteMutation.mutateAsync(item.postId);
+                }
+                void queryClient.invalidateQueries({ queryKey: ["posts"] });
+            } catch {
+                setLikes((prev) => ({ ...prev, [key]: prevLike }));
+                setDownvotes((prev) => ({ ...prev, [key]: prevDownvote }));
+                toast.error(t("common.actionFailed", { defaultValue: "Thao tác thất bại, vui lòng thử lại." }));
+            }
         }
     };
 
@@ -71,7 +124,7 @@ export const CommunityHubMediaView = ({
             <div className="flex items-center justify-between border-b border-divider-primary/60 pb-3">
                 <div>
                     <h2 className="font-extrabold text-sm text-text uppercase tracking-tight">
-                        {isVi ? `Thư Viện Media & Showcase ${communityName}` : `${communityName} Media & Showcase`}
+                        {t("hub.mediaShowcaseTitle", { name: communityName })}
                     </h2>
                     <p className="text-xs text-text-muted">
                         {t('hub.communityhubmediaview_28')}
@@ -89,19 +142,26 @@ export const CommunityHubMediaView = ({
             ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
                     {mediaItems.map((item) => {
-                        const likeState = likes[item.id] || { count: item.likesCount, liked: false };
+                        const voteKey = item.postId || item.id;
+                        const likeState = likes[voteKey] || { count: item.likesCount, liked: false };
+                        const hasImgError = failedImages[item.id];
                         return (
                             <div
                                 key={item.id}
                                 onClick={() => setSelectedImage(item)}
                                 className="group relative rounded-[4px] overflow-hidden bg-surface-inner border border-divider-primary/60 hover:border-primary/50 transition-all cursor-pointer flex flex-col"
                             >
-                                <div className="relative aspect-video w-full overflow-hidden bg-black/40">
-                                    <img
-                                        src={item.imageUrl}
-                                        alt={item.title}
-                                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                                    />
+                                <div className="relative aspect-video w-full overflow-hidden bg-black/40 flex items-center justify-center">
+                                    {!hasImgError ? (
+                                        <img
+                                            src={item.imageUrl}
+                                            alt={item.title}
+                                            onError={() => setFailedImages((prev) => ({ ...prev, [item.id]: true }))}
+                                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                                        />
+                                    ) : (
+                                        <FontAwesomeIcon icon={faImageBroken} className="text-xl text-text-faint/50" />
+                                    )}
                                     <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity flex items-end p-2.5 justify-between text-white">
                                         <span className="text-xs font-bold truncate pr-2">{item.title}</span>
                                         <FontAwesomeIcon icon={faExpand} className="text-xs shrink-0" />
@@ -113,25 +173,32 @@ export const CommunityHubMediaView = ({
                                     <div className="flex items-center gap-3 text-text-muted">
                                         <button
                                             type="button"
-                                            onClick={(e) => handleLike(e, item)}
+                                            onClick={(e) => void handleLike(e, item)}
                                             className={`flex items-center gap-1 cursor-pointer transition-colors ${likeState.liked ? "text-primary font-bold" : "hover:text-primary"}`}
-                                            title="Upvote"
+                                            title={t("post.upvote")}
                                         >
                                             <FontAwesomeIcon icon={faArrowUp} className="text-[10px]" />
                                             <span className="font-mono text-[10px]">{likeState.count}</span>
                                         </button>
                                         <button
                                             type="button"
-                                            onClick={(e) => handleDownvote(e, item)}
-                                            className={`flex items-center cursor-pointer transition-colors ${downvotes[item.id] ? "text-rose-500 font-bold" : "hover:text-rose-500"}`}
-                                            title="Downvote"
+                                            onClick={(e) => void handleDownvote(e, item)}
+                                            className={`flex items-center cursor-pointer transition-colors ${downvotes[voteKey] ? "text-rose-500 font-bold" : "hover:text-rose-500"}`}
+                                            title={t("post.downvote")}
                                         >
                                             <FontAwesomeIcon icon={faArrowDown} className="text-[10px]" />
                                         </button>
-                                        <div className="flex items-center gap-1">
+                                        <button
+                                            type="button"
+                                            onClick={(e) => {
+                                                e.stopPropagation();
+                                                if (item.postId && onItemClick) onItemClick(item.postId);
+                                            }}
+                                            className="flex items-center gap-1 hover:text-text cursor-pointer"
+                                        >
                                             <FontAwesomeIcon icon={faComment} className="text-[10px]" />
                                             <span className="font-mono text-[10px]">{item.repliesCount}</span>
-                                        </div>
+                                        </button>
                                     </div>
                                 </div>
                             </div>

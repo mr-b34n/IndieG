@@ -37,7 +37,6 @@ export interface AuthState {
     openVerifyModal: (customMessage?: string) => void;
     closeVerifyModal: () => void;
     requireVerifiedEmail: (actionName?: string | { vi: string; en: string }, onSuccess?: () => void) => boolean;
-    toggleVerifyEmailStatus: () => void;
 }
 
 export interface ValidationRule {

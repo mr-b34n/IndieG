@@ -1,5 +1,7 @@
-export { Button, buttonVariants } from './button';
+export { Button } from './button';
+export { buttonVariants } from './buttonVariants';
 export { Switch } from './switch';
+export { TabBar, type TabBarItem, type TabBarProps, type TabBarVariant, type TabBarLayout, type TabBarSize } from './TabBar';
 export { AppModal } from './AppModal';
 export { default as EmojiBox } from './EmojiBox';
 export { Lightbox } from './Lightbox';
@@ -8,4 +10,5 @@ export { Pagination } from './Pagination';
 export { RichTextEditor } from './RichTextEditor';
 export { Skeleton } from './skeleton';
 export { ToastContainer } from './ToastContainer';
-export { UserAvatar, getInitialLetter, isRealAvatarUrl, getAvatarTintClass } from './UserAvatar';
+export { UserAvatar } from './UserAvatar';
+export { getInitialLetter, isRealAvatarUrl, getAvatarTintClass } from './avatarUtils';

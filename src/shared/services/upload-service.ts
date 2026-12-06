@@ -1,5 +1,6 @@
 import { processImagePipeline, type UploadType, type ProcessedImageResult } from '../utils/image-processor';
 import { getApiBaseUrl, apiRequest, isApiEnabled } from '../api/client';
+import { translate } from '@/shared/hooks/useTranslate';
 
 export interface UploadOptions {
     file: File;
@@ -88,7 +89,7 @@ export async function requestPresignedUrl(
         console.error('[Storage Pipeline] ❌ Lỗi kết nối tới /storage/presigned-url:', fetchError);
         const errDetails = fetchError instanceof Error ? fetchError.message : String(fetchError);
         throw new Error(
-            `Không thể kết nối đến Backend để xin URL tải lên: ${errDetails}`,
+            translate('upload.errPresignedConnection', { details: errDetails }),
             { cause: fetchError }
         );
     }
@@ -108,7 +109,7 @@ export async function requestPresignedUrl(
 
     if (!presignedUrl || !fileKey) {
         console.error('[Storage Pipeline] ❌ Dữ liệu trả về thiếu presignedUrl hoặc fileKey:', presignedData);
-        throw new Error('Dữ liệu Presigned URL từ máy chủ không hợp lệ (cần presignedUrl và fileKey).');
+        throw new Error(translate('upload.errInvalidPresignedResponse'));
     }
 
     return { presignedUrl, fileKey, raw: presignedData };
@@ -134,14 +135,21 @@ export async function uploadToR2Bucket(presignedUrl: string, blob: Blob): Promis
     } catch (r2Error: unknown) {
         console.error('[Storage Pipeline] ❌ Lỗi mạng khi upload lên Cloudflare R2:', r2Error);
         throw new Error(
-            `Upload trực tiếp lên Cloudflare R2 thất bại. Hãy kiểm tra cấu hình CORS của Bucket R2 đã cho phép AllowedOrigins và AllowedMethods PUT: ${r2Error instanceof Error ? r2Error.message : String(r2Error)}`,
+            translate('upload.errR2Network', {
+                details: r2Error instanceof Error ? r2Error.message : String(r2Error),
+            }),
             { cause: r2Error }
         );
     }
 
     if (!uploadR2Res.ok) {
         console.error('[Storage Pipeline] ❌ Cloudflare R2 trả về mã lỗi:', uploadR2Res.status, uploadR2Res.statusText);
-        throw new Error(`Upload trực tiếp lên Cloudflare R2 thất bại (${uploadR2Res.status} ${uploadR2Res.statusText}).`);
+        throw new Error(
+            translate('upload.errR2Status', {
+                status: uploadR2Res.status,
+                statusText: uploadR2Res.statusText,
+            })
+        );
     }
 }
 
@@ -271,7 +279,7 @@ export async function confirmUploadWithBackend(
         console.error('[Storage Pipeline] ❌ Lỗi xác nhận cập nhật với Backend:', confError);
         const errDetails = confError instanceof Error ? confError.message : String(confError);
         throw new Error(
-            `Không thể xác nhận cập nhật ảnh: ${errDetails}`,
+            translate('upload.errConfirmUpload', { details: errDetails }),
             { cause: confError }
         );
     }

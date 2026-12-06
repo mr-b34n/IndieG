@@ -14,6 +14,11 @@ export interface CommunityDto {
     featured?: boolean;
     joined?: boolean;
     isJoined?: boolean;
+    privacy?: "public" | "private" | "invite_only" | string;
+    rules?: string | Array<{ id?: string; num?: string; title?: string; text?: string; description?: string } | string>;
+    isLocked?: boolean;
+    announcement?: string;
+    myRole?: string | null;
     status?: number;
     gameSlug?: string;
     gameName?: string;

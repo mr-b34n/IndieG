@@ -178,5 +178,5 @@ export function getBioFontClass(font?: BioFont): string {
  */
 export function getBioColorClass(color?: BioColor): string {
     const found = BIO_COLORS.find((c) => c.value === color);
-    return found ? found.textClass : "text-[#F0F1F2]";
+    return found ? found.textClass : "text-bio-default";
 }

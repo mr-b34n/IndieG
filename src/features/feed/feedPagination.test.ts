@@ -25,6 +25,25 @@ describe("Feed Pagination & Post Mapping", () => {
         expect(mapped.score).toBe(8);
     });
 
+    it("should derive isSpoiler, isNsfw from tags and disable comments when locked", () => {
+        const mapped = mapPostDtoToPostData({
+            id: "post-2",
+            authorId: "u-1",
+            communityId: "c-1",
+            content: "Secret ending",
+            tags: ["Guide", "Spoiler", "NSFW"],
+            locked: true,
+            allowComments: true,
+            createdAt: "2026-11-09T10:00:00.000Z",
+            updatedAt: "2026-11-09T10:00:00.000Z",
+        });
+
+        expect(mapped.isSpoiler).toBe(true);
+        expect(mapped.isNsfw).toBe(true);
+        expect(mapped.locked).toBe(true);
+        expect(mapped.allowComments).toBe(false);
+    });
+
     it("should correctly extract posts from paginated response", () => {
         const paginatedResponse = {
             data: [

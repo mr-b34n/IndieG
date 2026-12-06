@@ -1,28 +1,29 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { votesApi, bookmarksApi, type VoteType } from '@/shared/api';
+import { QUERY_KEYS } from '@/shared/api/queries/queryKeys';
 
 export const usePostVoteInteraction = (postId: string | number) => {
   const queryClient = useQueryClient();
   return useMutation({
+    meta: { suppressGlobalToast: true },
     mutationFn: async (voteType: VoteType | null | boolean) => {
       try {
         if (voteType === 1 || voteType === true) {
-          await votesApi.votePost(postId, 1);
+          return await votesApi.votePost(postId, 1);
         } else if (voteType === -1) {
-          await votesApi.votePost(postId, -1);
+          return await votesApi.votePost(postId, -1);
         } else {
           // voteType === null | false -> delete / unvote
-          await votesApi.deleteVotePost(postId);
+          return await votesApi.deleteVotePost(postId);
         }
       } catch (err) {
         console.warn(`Vote API call failed for post ${postId}`, err);
         throw err;
       }
-      return voteType;
     },
-    onSuccess: (voteType) => {
+    onSuccess: (_res, voteType) => {
       // Optimistically update vote status cache without refetching all posts
-      queryClient.setQueryData(['votes', 'post', String(postId)], () => {
+      queryClient.setQueryData(QUERY_KEYS.postVote(postId), () => {
         if (voteType === 1 || voteType === true) {
           return { voteType: 1, type: 'up' };
         }
@@ -33,7 +34,8 @@ export const usePostVoteInteraction = (postId: string | number) => {
       });
     },
     onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: ['votes', 'post', String(postId)] });
+      void queryClient.invalidateQueries({ queryKey: QUERY_KEYS.postVote(postId) });
+      void queryClient.invalidateQueries({ queryKey: QUERY_KEYS.postById(String(postId)) });
     },
   });
 };
@@ -44,6 +46,7 @@ export const useLikeInteraction = usePostVoteInteraction;
 export const useBookmarkInteraction = (postId: string | number) => {
   const queryClient = useQueryClient();
   return useMutation({
+    meta: { suppressGlobalToast: true },
     mutationFn: async (bookmarked: boolean) => {
       const targetId = String(postId);
       try {

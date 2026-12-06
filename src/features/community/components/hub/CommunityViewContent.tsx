@@ -1,5 +1,7 @@
+import { useNavigate } from "@tanstack/react-router";
+import { useTranslation } from "@/shared/hooks/useTranslate";
 import { AppIcon as FontAwesomeIcon } from "@/shared/components/ui/Icon";
-import { PushPin as faThumbtack } from "@phosphor-icons/react";
+import { PushPin as faThumbtack, Shield as faShieldHalved, Lock as faLock } from "@phosphor-icons/react";
 import type { CommunityData } from "@/features/community/types";
 import { CreatePostBox } from "@/features/feed/components/CreatePostBox";
 import { CommunityHubFeed, type CommunityFeedPost } from "./CommunityHubFeed";
@@ -22,7 +24,6 @@ interface CommunityViewContentProps {
     displayMembersCount: number;
     userRole: "owner" | "admin" | "moderator" | "member";
     isUserJoined: boolean;
-    isVi: boolean;
     resolvedGameSlug?: string;
     gameName?: string;
     contributorsData: ContributorItem[];
@@ -48,7 +49,6 @@ export function CommunityViewContent({
     displayMembersCount,
     userRole,
     isUserJoined,
-    isVi,
     resolvedGameSlug,
     gameName,
     contributorsData,
@@ -67,6 +67,34 @@ export function CommunityViewContent({
     onOpenPost,
     onLoadMore,
 }: CommunityViewContentProps) {
+    const { t } = useTranslation();
+    const navigate = useNavigate();
+    const isStaff = userRole === "owner" || userRole === "admin" || userRole === "moderator";
+    const isOwnerOrAdmin = userRole === "owner" || userRole === "admin";
+
+    if (activeNav.startsWith("manage-") && !isStaff) {
+        return (
+            <div className="w-full p-8 rounded-[6px] border border-divider-primary/50 bg-surface-inner flex flex-col items-center justify-center text-center gap-3">
+                <div className="w-12 h-12 rounded-full bg-surface-hover flex items-center justify-center text-text-faint text-lg">
+                    <FontAwesomeIcon icon={faShieldHalved} />
+                </div>
+                <h3 className="text-sm font-bold text-text">
+                    {t("hub.communitymanagemembers_51")}
+                </h3>
+                <p className="text-xs text-text-muted max-w-md">
+                    {t("hub.communitymanagemembers_52")}
+                </p>
+                <button
+                    type="button"
+                    onClick={() => onNavigateNav("home")}
+                    className="mt-1 px-4 py-1.5 rounded-full bg-primary hover:bg-primary-hover text-white text-xs font-semibold cursor-pointer transition-colors"
+                >
+                    {t("hub.navHome")}
+                </button>
+            </div>
+        );
+    }
+
     if (activeNav === "manage-overview") {
         return (
             <CommunityManageOverview
@@ -74,7 +102,6 @@ export function CommunityViewContent({
                 communityName={community.name}
                 totalMembers={community.members}
                 userRole={userRole}
-                isVi={isVi}
                 onNavigate={onNavigateNav}
             />
         );
@@ -85,10 +112,10 @@ export function CommunityViewContent({
             <CommunityManageModeration
                 communityId={String(community.id)}
                 communityName={community.name}
-                initialTab="reports"
+                initialTab="queue"
                 userRole={userRole}
-                isVi={isVi}
                 onNavigateRules={() => onNavigateNav("manage-rules")}
+                onNavigateReports={() => onNavigateNav("manage-reports")}
             />
         );
     }
@@ -99,7 +126,6 @@ export function CommunityViewContent({
                 communityId={String(community.id)}
                 communityName={community.name}
                 userRole={userRole}
-                isVi={isVi}
                 onNavigateRules={() => onNavigateNav("manage-rules")}
             />
         );
@@ -111,7 +137,7 @@ export function CommunityViewContent({
                 communityId={String(community.id)}
                 communityName={community.name}
                 userRole={userRole}
-                isVi={isVi}
+                onViewProfile={(userId) => navigate({ to: "/profile/$userId", params: { userId } })}
             />
         );
     }
@@ -122,12 +148,30 @@ export function CommunityViewContent({
                 communityId={String(community.id)}
                 communityName={community.name}
                 initialRules={Array.isArray(community.rules) ? JSON.stringify(community.rules) : community.rules}
-                isVi={isVi}
             />
         );
     }
 
     if (activeNav === "manage-settings") {
+        if (!isOwnerOrAdmin) {
+            return (
+                <div className="w-full p-8 rounded-[6px] border border-divider-primary/50 bg-surface-inner flex flex-col items-center justify-center text-center gap-3">
+                    <div className="w-12 h-12 rounded-full bg-surface-hover flex items-center justify-center text-text-faint text-lg">
+                        <FontAwesomeIcon icon={faShieldHalved} />
+                    </div>
+                    <h3 className="text-sm font-bold text-text">
+                        {t("hub.ownerOnlyTitle", { defaultValue: "Chỉ chủ sở hữu cộng đồng mới có quyền cài đặt" })}
+                    </h3>
+                    <button
+                        type="button"
+                        onClick={() => onNavigateNav("manage-overview")}
+                        className="mt-1 px-4 py-1.5 rounded-full bg-primary hover:bg-primary-hover text-white text-xs font-semibold cursor-pointer transition-colors"
+                    >
+                        {t("hub.communitymanageoverview_131")}
+                    </button>
+                </div>
+            );
+        }
         return (
             <CommunityManageSettings
                 communityId={String(community.id)}
@@ -141,7 +185,6 @@ export function CommunityViewContent({
                 membersCount={displayMembersCount}
                 gameName={gameName || community.gameName}
                 userRole={userRole}
-                isVi={isVi}
                 onNavigateRules={() => onNavigateNav("manage-rules")}
             />
         );
@@ -153,7 +196,6 @@ export function CommunityViewContent({
                 communityId={String(community.id)}
                 communityName={community.name}
                 contributors={contributorsData}
-                isVi={isVi}
             />
         );
     }
@@ -163,7 +205,7 @@ export function CommunityViewContent({
             <CommunityHubMediaView
                 communityName={community.name}
                 mediaItems={mediaGalleryData}
-                isVi={isVi}
+                onItemClick={onOpenPost}
             />
         );
     }
@@ -173,7 +215,6 @@ export function CommunityViewContent({
             <CommunityHubEventsView
                 communityName={community.name}
                 events={upcomingEventsData}
-                isVi={isVi}
             />
         );
     }
@@ -182,17 +223,15 @@ export function CommunityViewContent({
         return (
             <div className="w-full flex flex-col gap-4">
                 {pinnedFeedPosts.length > 0 ? (
-                    <CommunityHubPinned pinnedThreads={pinnedThreadsData} onThreadClick={onOpenPost} isVi={isVi} />
+                    <CommunityHubPinned pinnedThreads={pinnedThreadsData} onThreadClick={onOpenPost} />
                 ) : (
                     <div className="py-14 text-center text-xs text-text-muted font-mono bg-surface-inner/30 rounded-[6px] border border-dashed border-divider-primary/50 flex flex-col items-center justify-center gap-2">
                         <FontAwesomeIcon icon={faThumbtack} className="text-2xl text-text-faint rotate-45 mb-1" />
                         <p className="font-semibold text-text">
-                            {isVi ? "Chưa có bài viết nào được ghim" : "No pinned posts yet"}
+                            {t("hub.noPinnedPostsTitle")}
                         </p>
                         <p className="text-[11px] text-text-faint">
-                            {isVi
-                                ? "Các bài viết quan trọng sẽ xuất hiện tại đây khi được ghim."
-                                : "Important posts will appear here when pinned."}
+                            {t("hub.noPinnedPostsDesc")}
                         </p>
                     </div>
                 )}
@@ -207,7 +246,6 @@ export function CommunityViewContent({
                 communityName={community.name}
                 description={community.description}
                 customRules={Array.isArray(community.rules) ? JSON.stringify(community.rules) : community.rules}
-                isVi={isVi}
                 gameSlug={resolvedGameSlug}
                 gameName={gameName || community.gameName}
             />
@@ -217,9 +255,16 @@ export function CommunityViewContent({
     return (
         <>
             {isUserJoined && (activeNav === "home" || activeNav === "discussions") && (
-                <div className="w-full mb-1">
-                    <CreatePostBox defaultCommunityId={community.id} hideCommunity />
-                </div>
+                community.isLocked && !isStaff ? (
+                    <div className="w-full px-4 py-3 rounded-xl bg-rose-950/30 border border-rose-500/30 text-xs text-rose-200 flex items-center gap-2">
+                        <FontAwesomeIcon icon={faLock} className="text-rose-400 shrink-0" />
+                        <span>{t("hub.communityLockedNotice", { defaultValue: "Cộng đồng này hiện đang tạm khóa đăng bài mới." })}</span>
+                    </div>
+                ) : (
+                    <div className="w-full mb-1">
+                        <CreatePostBox defaultCommunityId={community.id} hideCommunity />
+                    </div>
+                )
             )}
             <CommunityHubFeed
                 posts={filteredFeedPosts}
@@ -230,7 +275,6 @@ export function CommunityViewContent({
                 onPostClick={onOpenPost}
                 communityId={String(community.id)}
                 communityName={community.name}
-                isVi={isVi}
                 hasNextPage={hasNextPage}
                 isFetchingNextPage={isFetchingNextPage}
                 onLoadMore={onLoadMore}

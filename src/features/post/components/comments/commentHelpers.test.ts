@@ -1,6 +1,13 @@
 import { describe, it, expect } from "vitest";
-import { extractCommentList, mapCommentEntityToCommentData, sortComments } from "./commentHelpers";
-import type { CommentData } from "./types";
+import {
+    applyCommentPatches,
+    DELETED_COMMENT_TOMBSTONE,
+    extractCommentList,
+    findCommentInTree,
+    mapCommentEntityToCommentData,
+    sortComments,
+} from "./commentHelpers";
+import type { CommentData, CommentPatchMap } from "./types";
 import type { CommentEntity } from "@/shared/api/types";
 
 describe("commentHelpers", () => {
@@ -58,5 +65,57 @@ describe("commentHelpers", () => {
         expect(mapped.replyCount).toBe(1);
         expect(mapped.replies?.[0].depth).toBe(1);
         expect(mapped.replies?.[0].author).toBe("bob");
+    });
+
+    it("applies edit, tombstone, delete, and addedReplies patches cleanly", () => {
+        const tree: CommentData[] = [
+            {
+                id: "1",
+                author: "A",
+                authorAvatar: "",
+                content: "original",
+                timeAgo: "",
+                likes: 1,
+                image: "https://cdn/pic.png",
+                replyCount: 1,
+                replies: [
+                    {
+                        id: "2",
+                        author: "B",
+                        authorAvatar: "",
+                        content: "child",
+                        timeAgo: "",
+                        likes: 0,
+                    },
+                ],
+            },
+            {
+                id: "3",
+                author: "C",
+                authorAvatar: "",
+                content: "leaf",
+                timeAgo: "",
+                likes: 0,
+            },
+        ];
+
+        const patches: CommentPatchMap = {
+            "1": {
+                tombstoned: true,
+                addedReplies: [
+                    { id: "4", author: "D", authorAvatar: "", content: "new reply", timeAgo: "", likes: 0 },
+                ],
+            },
+            "2": { content: "edited child" },
+            "3": { deleted: true },
+        };
+
+        const patched = applyCommentPatches(tree, patches);
+        expect(patched).toHaveLength(1);
+        expect(patched[0].content).toBe(DELETED_COMMENT_TOMBSTONE);
+        expect(patched[0].image).toBeUndefined();
+        expect(patched[0].replyCount).toBe(2);
+        expect(patched[0].replies?.map((r) => r.content)).toEqual(["edited child", "new reply"]);
+        expect(findCommentInTree(patched, "4")?.author).toBe("D");
     });
 });

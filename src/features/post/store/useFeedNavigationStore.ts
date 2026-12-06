@@ -13,10 +13,12 @@ const actionsRegistry = new Map<string, PostActions>();
 interface FeedNavigationState {
     focusedPostId: string | number | null;
     postIds: (string | number)[];
+    shuffleSeed: number;
 
     setFocusedPostId: (id: string | number | null) => void;
     registerPostIds: (ids: (string | number)[]) => void;
     registerPostActions: (id: string | number, actions: PostActions) => () => void;
+    triggerFeedShuffle: () => void;
 
     focusNext: () => void;
     focusPrev: () => void;
@@ -30,8 +32,16 @@ interface FeedNavigationState {
 export const useFeedNavigationStore = create<FeedNavigationState>((set, get) => ({
     focusedPostId: null,
     postIds: [],
+    shuffleSeed: 0,
 
     setFocusedPostId: (id) => set({ focusedPostId: id }),
+
+    triggerFeedShuffle: () => {
+        set({
+            focusedPostId: null,
+            shuffleSeed: Math.floor(Math.random() * 1_000_000_000) + 1,
+        });
+    },
 
     registerPostIds: (ids) => {
         set({ postIds: ids });

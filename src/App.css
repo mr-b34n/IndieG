@@ -3,39 +3,26 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @layer base {
-    /* Mặc định trên Mobile & Tablet: Ẩn thanh cuộn (scrollbar) để thao tác vuốt cảm ứng mượt mà, tối ưu không gian */
-    * {
-        scrollbar-width: none;
-        -ms-overflow-style: none;
+    /* Subtle, thin, themed scrollbars so desktop users can track scroll position and drag */
+    *,
+    *::before,
+    *::after {
+        scrollbar-width: thin;
+        scrollbar-color: var(--app-border-strong) transparent;
     }
     *::-webkit-scrollbar {
-        display: none;
-        width: 0px;
-        height: 0px;
+        width: 6px;
+        height: 6px;
     }
-
-    /* Chỉ hiển thị thanh cuộn tùy chỉnh trên màn hình PC / Desktop (từ 1024px trở lên) */
-    @media (min-width: 1024px) {
-        * {
-            scrollbar-width: thin;
-            scrollbar-color: var(--app-surface-hover) transparent;
-        }
-        *::-webkit-scrollbar {
-            display: block;
-            width: 6px;
-            height: 6px;
-        }
-        *::-webkit-scrollbar-track {
-            background: transparent;
-        }
-        *::-webkit-scrollbar-thumb {
-            background-color: var(--app-surface-hover);
-            border-radius: 9999px;
-            transition: background-color 0.2s ease;
-        }
-        *::-webkit-scrollbar-thumb:hover {
-            background-color: var(--app-text-faint);
-        }
+    *::-webkit-scrollbar-track {
+        background: transparent;
+    }
+    *::-webkit-scrollbar-thumb {
+        background-color: var(--app-border-strong);
+        border-radius: 9999px;
+    }
+    *::-webkit-scrollbar-thumb:hover {
+        background-color: var(--app-text-faint);
     }
 
     input:-webkit-autofill,
@@ -58,11 +45,13 @@
 }
 
 @layer utilities {
-    .scrollbar-none {
+    .scrollbar-none,
+    .no-scrollbar {
         scrollbar-width: none;
         -ms-overflow-style: none;
     }
-    .scrollbar-none::-webkit-scrollbar {
+    .scrollbar-none::-webkit-scrollbar,
+    .no-scrollbar::-webkit-scrollbar {
         display: none;
     }
 
@@ -74,6 +63,19 @@
 
     .animate-fade-in {
         animation: fade-in 0.2s ease-out both;
+    }
+
+    .animate-dropdown {
+        animation: dropdown-in 0.16s cubic-bezier(0.16, 1, 0.3, 1) both;
+        transform-origin: top right;
+    }
+
+    .animate-popover {
+        animation: popover-in 0.16s cubic-bezier(0.16, 1, 0.3, 1) both;
+    }
+
+    .animate-tab-enter {
+        animation: tab-enter 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
     }
 
     .animate-slide-up {
@@ -284,6 +286,45 @@
     to { opacity: 1; }
 }
 
+@keyframes dropdown-in {
+    from {
+        opacity: 0;
+        transform: translateY(-4px) scale(0.97);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}
+
+@keyframes popover-in {
+    from {
+        opacity: 0;
+        transform: translateY(4px) scale(0.97);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}
+
+@keyframes tab-enter {
+    from {
+        opacity: 0;
+        transform: translateY(8px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .animate-tab-enter {
+        animation: none;
+    }
+}
+
 @keyframes slide-up {
     from {
         opacity: 0;
@@ -346,8 +387,10 @@
 
     /* Dynamic Theme Colors (switches between light & dark) */
     --color-bg: var(--app-bg);
+    --color-background: var(--app-bg);
     --color-surface: var(--app-surface);
     --color-surface-hover: var(--app-surface-hover);
+    --color-surface-raised: var(--app-surface-hover);
     --color-surface-inner: var(--app-surface-inner);
     --color-surface-active: var(--app-surface-active);
     --color-border: var(--app-border);
@@ -404,8 +447,10 @@
 
     /* Direct variable fallbacks */
     --color-bg: #F4F6F8;
+    --color-background: #F4F6F8;
     --color-surface: #FFFFFF;
     --color-surface-hover: #ECEFF2;
+    --color-surface-raised: #ECEFF2;
     --color-surface-inner: #F8F9FA;
     --color-surface-active: #E2E6EA;
     --color-border: #E2E6EA;
@@ -442,7 +487,7 @@
 
     --app-text: #E8E9EA;
     --app-text-muted: #8B9097;
-    --app-text-faint: #94A3B8;
+    --app-text-faint: #6E7580;
     --app-text-disabled: #3d424a;
 
     --app-primary-soft: #0e2740;
@@ -458,8 +503,10 @@
 
     /* Direct variable fallbacks */
     --color-bg: #000000;
+    --color-background: #000000;
     --color-surface: #0B0D0F;
     --color-surface-hover: #14171A;
+    --color-surface-raised: #14171A;
     --color-surface-inner: #121518;
     --color-surface-active: #181C20;
     --color-border: #1C1F22;
@@ -471,7 +518,7 @@
     --color-divider-secondary: #16181B;
     --color-text: #E8E9EA;
     --color-text-muted: #8B9097;
-    --color-text-faint: #94A3B8;
+    --color-text-faint: #6E7580;
     --color-text-disabled: #3d424a;
     --color-primary-soft: #0e2740;
     --color-primary-glow: rgba(22, 136, 232, 0.12);

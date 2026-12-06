@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { type NotificationState, type NotificationItem } from "../types";
 import { INITIAL_NOTIFICATIONS } from "../constants";
+import { translate } from "@/shared/hooks/useTranslate";
 
 export * from "../types";
 
@@ -55,6 +56,11 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
             notifications: state.notifications.filter((n) => n.id !== id),
         })),
 
+    clearRead: () =>
+        set((state) => ({
+            notifications: state.notifications.filter((n) => !n.isRead),
+        })),
+
     clearAll: () => set({ notifications: [] }),
 
     setNotifications: (newNotifs) => set({ notifications: newNotifs }),
@@ -76,17 +82,17 @@ if (typeof window !== "undefined") {
 function getTitleForType(type: string): string {
     switch (type) {
         case "comment":
-            return "Bình luận mới trên bài viết";
+            return translate("notification.storeTitles.comment");
         case "reply":
-            return "Phản hồi mới cho bình luận";
+            return translate("notification.storeTitles.reply");
         case "like":
-            return "Bài viết đã nhận được lượt thích";
+            return translate("notification.storeTitles.like");
         case "community":
-            return "Cập nhật cộng đồng";
+            return translate("notification.storeTitles.community");
         case "mention":
-            return "Bạn vừa được nhắc đến";
+            return translate("notification.storeTitles.mention");
         default:
-            return "Thông báo mới";
+            return translate("notification.storeTitles.default");
     }
 }
 

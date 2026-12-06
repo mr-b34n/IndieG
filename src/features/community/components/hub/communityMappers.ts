@@ -1,4 +1,6 @@
 import type { PostDto } from "@/shared/api";
+import { translate } from "@/shared/hooks/useTranslate";
+import { useThemeStore } from "@/shared/store/useThemeStore";
 import type { CommunityFeedPost, PostType } from "./CommunityHubFeed";
 
 export function mapPostDtoToCommunityFeedPost(dto: PostDto): CommunityFeedPost {
@@ -8,12 +10,13 @@ export function mapPostDtoToCommunityFeedPost(dto: PostDto): CommunityFeedPost {
     const rawType = (matchedTag || "discussion") as PostType;
     const upvotes = dto.upvotes ?? dto.likes ?? 0;
     const downvotes = dto.downvotes ?? 0;
+    const dateLocale = useThemeStore.getState().language === "vi" ? "vi-VN" : "en-US";
 
     const authorName =
         dto.user?.name ||
         dto.user?.displayName ||
         dto.user?.username ||
-        (dto.authorId ? `User_${dto.authorId.slice(0, 5)}` : "Thành viên");
+        (dto.authorId ? `User_${dto.authorId.slice(0, 5)}` : translate("hub.memberFallback"));
     const authorHandle = dto.user?.username
         ? `@${dto.user.username}`
         : dto.user?.name
@@ -26,14 +29,15 @@ export function mapPostDtoToCommunityFeedPost(dto: PostDto): CommunityFeedPost {
     return {
         id: String(dto.id),
         type: rawType,
-        title: dto.title || "Bài viết",
+        title: dto.title || translate("hub.postFallbackTitle"),
         content: dto.content || "",
         authorName,
         authorHandle,
         authorAvatar,
-        authorRank: "Member",
+        authorRank: translate("hub.memberFallback"),
         isPinned: !!dto.pinned,
-        createdAt: dto.createdAt ? new Date(dto.createdAt).toLocaleDateString("vi-VN") : "Vừa xong",
+        createdAt: dto.createdAt ? new Date(dto.createdAt).toLocaleDateString(dateLocale) : translate("hub.justNow"),
+        createdAtMs: dto.createdAt ? new Date(dto.createdAt).getTime() : 0,
         repliesCount: dto.commentsCount ?? 0,
         viewsCount: 1,
         likesCount: upvotes,

@@ -1,9 +1,14 @@
 export const vi_settings = {
     settings: {
-        headerBadge: "USER PREFERENCES",
-        headerTitle: "System Settings",
-        headerSub: "Account customization & personalization",
+        headerBadge: "TÙY CHỈNH NGƯỜI DÙNG",
+        headerTitle: "Cài đặt hệ thống",
+        headerSub: "Tùy chỉnh & cá nhân hóa tài khoản",
         categories: "Danh mục cài đặt",
+        saveError: "Không thể lưu cài đặt. Vui lòng thử lại.",
+        sidebar: {
+            mobileNavAria: "Điều hướng cài đặt trên di động",
+            desktopNavAria: "Điều hướng cài đặt trên máy tính"
+        },
         tabs: {
             general: "Giao diện & Ngôn ngữ",
             generalDesc: "Chủ đề, ngôn ngữ hệ thống",
@@ -27,6 +32,9 @@ export const vi_settings = {
             sub: "Tùy chỉnh chủ đề hiển thị và ngôn ngữ giao diện",
             appearance: "Giao diện",
             appearanceDesc: "Chọn chế độ màu sắc phù hợp với môi trường ánh sáng và thói quen của bạn.",
+            appearanceShortDesc: "Tùy chọn giao diện",
+            darkShort: "Tối",
+            lightShort: "Sáng",
             autoMode: "Tự động (Theo thiết bị)",
             autoModeDesc: "Tự động thay đổi giao diện sáng hoặc tối theo cài đặt thiết bị của bạn",
             autoModeShortDesc: "Đồng bộ theo thiết bị",
@@ -69,7 +77,10 @@ export const vi_settings = {
             remove: "Gỡ",
             selectLabel: "Chọn game để ghim:",
             selectedCount: "Đã chọn:",
-            saveBtn: "Lưu cài đặt"
+            saveBtn: "Lưu cài đặt",
+            defaultGameLabel: "Game",
+            saveError: "Không thể lưu lối tắt. Vui lòng thử lại.",
+            unsavedBadge: "Chưa lưu"
         },
         privacy: {
             title: "Quyền riêng tư & Hiển thị",
@@ -187,14 +198,40 @@ export const vi_settings = {
             sessionHistory: "Lịch sử phiên",
             expiredSession: "Đã hết hạn",
             lastActiveAt: "Hoạt động gần nhất",
-            revokedAt: "Thu hồi lúc"
+            revokedAt: "Thu hồi lúc",
+            pendingEmailChangeTitle: "Đang chờ xác nhận email mới",
+            pendingEmailChangeDesc: "Đã gửi liên kết xác nhận đến {email}. Vui lòng kiểm tra hộp thư để hoàn tất.",
+            sendingEmailChange: "Đang gửi xác nhận...",
+            changeEmailBtn: "Gửi liên kết xác nhận đổi Email",
+            updateEmailErrorMsg: "Không thể yêu cầu đổi email. Vui lòng kiểm tra lại mật khẩu hoặc địa chỉ email.",
+            cancelEmailChangeSuccess: "Đã hủy yêu cầu đổi địa chỉ email.",
+            cancelEmailChangeError: "Không thể hủy yêu cầu đổi email.",
+            emailNotFound: "Không tìm thấy địa chỉ email.",
+            verifyEmailSentMsg: "Đã gửi email xác thực! Vui lòng kiểm tra hộp thư của bạn.",
+            sendVerificationFailed: "Không thể gửi email xác thực. Vui lòng thử lại sau.",
+            verifySuccessMsg: "Email của bạn đã được xác minh thành công!",
+            verifyNotConfirmedYet: "Tài khoản chưa được xác minh trên hệ thống. Vui lòng nhấp vào liên kết trong email trước.",
+            verifyCheckFailed: "Không thể kiểm tra trạng thái xác minh.",
+            ipLabel: "IP",
+            pendingEmailOverwriteHint: "Gửi email mới bên dưới sẽ thay thế yêu cầu đang chờ này.",
+            pwdSameAsOldError: "Mật khẩu mới không được trùng với mật khẩu hiện tại!",
+            revokeAllError: "Không thể thu hồi các phiên khác. Vui lòng thử lại.",
+            revokeAllSuccess: "Đã thu hồi tất cả các phiên đăng nhập khác.",
+            revokeError: "Không thể thu hồi phiên đăng nhập. Vui lòng thử lại.",
+            revokeSuccess: "Đã thu hồi phiên đăng nhập.",
+            sameEmailError: "Email mới phải khác địa chỉ email hiện tại!",
+            sessionsLoadError: "Không thể tải danh sách phiên đăng nhập. Vui lòng thử lại sau.",
+            verifyRequiredForPwd: "Vui lòng xác minh địa chỉ email trước khi đổi mật khẩu!"
         },
         blocked: {
             title: "Danh sách người dùng đã chặn",
             sub: "Quản lý người dùng bị chặn tương tác",
             empty: "Bạn chưa chặn bất kỳ người dùng nào.",
             reasonLabel: "Lý do:",
-            unblock: "Bỏ chặn"
+            unblock: "Bỏ chặn",
+            defaultUserName: "Người dùng",
+            unblockSuccess: "Đã bỏ chặn người dùng.",
+            unblockError: "Không thể bỏ chặn người dùng. Vui lòng thử lại."
         },
         feedback: {
             title: "Gửi Báo lỗi & Đóng góp ý tưởng",
@@ -214,7 +251,20 @@ export const vi_settings = {
             contentPlaceholder: "Mô tả cụ thể các bước tái hiện lỗi hoặc chi tiết ý tưởng của bạn...",
             charCount: "{{count}} ký tự",
             submitting: "Đang gửi...",
-            submitBtn: "Gửi phản hồi đến BQT"
+            submitBtn: "Gửi phản hồi đến BQT",
+            statusResolved: "Đã xử lý",
+            statusReviewed: "Đang xem xét",
+            statusOpen: "Đã tiếp nhận",
+            historyTitle: "Phản hồi đã gửi của bạn",
+            typeBadgeBug: "Bug",
+            typeBadgeIdea: "Idea",
+            adminReplyPrefix: "BQT: ",
+            titleTooShort: "Tiêu đề cần ít nhất 4 ký tự.",
+            titleTooLong: "Tiêu đề tối đa 200 ký tự.",
+            descTooShort: "Nội dung mô tả cần ít nhất 10 ký tự.",
+            descTooLong: "Nội dung mô tả tối đa 3.000 ký tự.",
+            historyLoadError: "Không thể tải lịch sử phản hồi lúc này.",
+            submitError: "Không thể gửi phản hồi lúc này. Vui lòng thử lại sau."
         },
         danger: {
             title: "Vùng nguy hiểm",
@@ -232,7 +282,9 @@ export const vi_settings = {
             deactivateMatchError: "Vui lòng gõ chính xác cụm từ \"TAM NGUNG\" hoặc \"DEACTIVATE\"!",
             deleteMatchError: "Vui lòng gõ chính xác cụm từ \"XOA TAI KHOAN\" hoặc \"DELETE ACCOUNT\"!",
             deactivateSuccessAlert: "Tài khoản của bạn đã được tạm ngưng thành công.",
-            deleteSuccessAlert: "Tài khoản của bạn đã được xóa vĩnh viễn."
+            deleteSuccessAlert: "Tài khoản của bạn đã được xóa vĩnh viễn.",
+            deactivateError: "Không thể tạm ngưng tài khoản. Vui lòng thử lại.",
+            deleteError: "Không thể xóa tài khoản. Vui lòng thử lại."
         }
     },
     notification: {
@@ -248,7 +300,41 @@ export const vi_settings = {
         empty: "Không có thông báo nào",
         emptyUnread: "Bạn đã xem hết thông báo mới!",
         emptyAll: "Các hoạt động mới sẽ xuất hiện ở đây.",
-        clickToView: "Nhấp vào thông báo để xem chi tiết"
+        clickToView: "Nhấp vào thông báo để xem chi tiết",
+        defaultActor: "Ai đó",
+        defaultCommunityOwn: "cộng đồng của bạn",
+        defaultCommunity: "cộng đồng",
+        types: {
+            postCommentTitle: "Bình luận mới",
+            postCommentMsg: "{actor} đã bình luận bài viết của bạn: \"{snippet}\"",
+            commentReplyTitle: "Phản hồi mới",
+            commentReplyMsg: "{actor} đã trả lời bình luận của bạn: \"{snippet}\"",
+            mentionTitle: "Nhắc đến bạn",
+            mentionPostMsg: "{actor} đã nhắc đến bạn trong một bài viết{snippet}",
+            mentionCommentMsg: "{actor} đã nhắc đến bạn trong một bình luận{snippet}",
+            friendRequestTitle: "Lời mời kết bạn",
+            friendRequestMsg: "{actor} đã gửi lời mời kết bạn",
+            friendAcceptTitle: "Chấp nhận kết bạn",
+            friendAcceptMsg: "{actor} đã đồng ý lời mời kết bạn",
+            guestbookTitle: "Lưu bút mới",
+            guestbookMsg: "{actor} đã ký lưu bút: \"{snippet}\"",
+            communityJoinTitle: "Yêu cầu tham gia cộng đồng",
+            communityJoinMsg: "{actor} muốn tham gia {community}",
+            communityRoleTitle: "Cập nhật vai trò",
+            communityRoleMsg: "Vai trò trong {community} đổi thành {role}",
+            postLikeTitle: "Lượt thích mới",
+            postLikeMsg: "{actor} đã thích bài viết của bạn",
+            systemTitle: "Thông báo hệ thống",
+            systemDefaultMsg: "Bạn có thông báo mới từ hệ thống Ludon"
+        },
+        storeTitles: {
+            comment: "Bình luận mới trên bài viết",
+            reply: "Phản hồi mới cho bình luận",
+            like: "Bài viết đã nhận được lượt thích",
+            community: "Cập nhật cộng đồng",
+            mention: "Bạn vừa được nhắc đến",
+            default: "Thông báo mới"
+        }
     },
     search: {
         placeholder: "Nhập tên game, cộng đồng, nội dung bài viết, người dùng hoặc #hashtag...",

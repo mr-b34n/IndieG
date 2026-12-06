@@ -32,7 +32,7 @@ export const CreatePostBox = ({
     defaultCommunityId = null,
     hideCommunity = false,
 }: CreatePostBoxProps) => {
-    const { language } = useTranslation();
+    const { t } = useTranslation();
     const user = useAuthStore((s) => s.user);
     const customAvatar = useAuthStore((s) => s.customAvatar);
     const displayName = user?.name || user?.username || getCurrentAuthor();
@@ -45,6 +45,7 @@ export const CreatePostBox = ({
 
     const communities = useCommunitiesStore((s) => s.communities);
     const openCreatePost = useCreatePostModalStore((s) => s.openCreatePost);
+    const requireVerifiedEmail = useAuthStore((s) => s.requireVerifiedEmail);
     const navigate = useNavigate();
 
     const handleAvatarClick = (e: React.MouseEvent) => {
@@ -64,14 +65,10 @@ export const CreatePostBox = ({
 
     const dynamicPlaceholder = useMemo(() => {
         if (activeFilteredCommunity && !hideCommunity) {
-            return language === "vi"
-                ? `Chia sẻ với ${activeFilteredCommunity.name}...`
-                : `Share with ${activeFilteredCommunity.name}...`;
+            return t("feed.shareWithCommunity", { name: activeFilteredCommunity.name });
         }
-        return language === "vi"
-            ? "Chia sẻ khoảnh khắc, góc nhìn hoặc khám phá mới..."
-            : "Share a moment, thought, or discovery...";
-    }, [activeFilteredCommunity, hideCommunity, language]);
+        return t("feed.shareMomentPlaceholder");
+    }, [activeFilteredCommunity, hideCommunity, t]);
 
     return (
         <div id="create-post" className="w-full pb-2">
@@ -81,7 +78,7 @@ export const CreatePostBox = ({
                 <button
                     type="button"
                     onClick={handleAvatarClick}
-                    className="relative shrink-0 rounded-full outline-none focus:outline-none transition-transform active:scale-95 cursor-pointer"
+                    className="relative shrink-0 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 transition-transform active:scale-95 cursor-pointer"
                     title={displayName}
                     aria-label={displayName}
                 >
@@ -95,9 +92,13 @@ export const CreatePostBox = ({
                 </button>
 
                 {/* Capsule / Pill Box */}
-                <div
-                    onClick={() => openCreatePost(defaultCommunityId)}
-                    className="flex-1 flex items-center gap-3 px-4 py-2 sm:py-2.5 rounded-full bg-surface-hover hover:bg-surface-active transition-all cursor-pointer group shadow-xs min-w-0"
+                <button
+                    type="button"
+                    onClick={() => {
+                        if (!requireVerifiedEmail(t("feed.actionCreatePost"))) return;
+                        openCreatePost(defaultCommunityId);
+                    }}
+                    className="flex-1 flex items-center gap-3 px-4 py-2 sm:py-2.5 rounded-full bg-surface-hover hover:bg-surface-active transition-all cursor-pointer group shadow-xs min-w-0 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
                 >
                     <div className="flex flex-col justify-center min-w-0 flex-1 pl-1">
                         <span className="text-xs sm:text-sm text-text-muted group-hover:text-text transition-colors truncate">
@@ -118,7 +119,7 @@ export const CreatePostBox = ({
                             </span>
                         )}
                     </div>
-                </div>
+                </button>
             </div>
         </div>
     );

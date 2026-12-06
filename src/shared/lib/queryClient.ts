@@ -1,5 +1,6 @@
 import { QueryClient, MutationCache } from "@tanstack/react-query";
 import { toast } from "@/shared/store/useToastStore";
+import { translate } from "@/shared/hooks/useTranslate";
 
 export const queryClient = new QueryClient({
     mutationCache: new MutationCache({
@@ -12,7 +13,7 @@ export const queryClient = new QueryClient({
                     ? error.message
                     : typeof error === "string"
                     ? error
-                    : "Đã xảy ra lỗi khi thực hiện thao tác. Vui lòng thử lại.";
+                    : translate("errors.actionFailed");
 
             toast.error(errorMessage);
         },
@@ -23,8 +24,11 @@ export const queryClient = new QueryClient({
             gcTime: 1000 * 60 * 8, // 8 minutes in-memory cache retention (prevents long-session RAM bloat)
             refetchOnWindowFocus: false,
             retry: (failureCount, error) => {
-                if (error && typeof error === "object" && "status" in error && (error as { status: number }).status === 503) {
-                    return false;
+                if (error && typeof error === "object" && "status" in error) {
+                    const status = (error as { status: number }).status;
+                    if (status === 503 || (status >= 400 && status < 500)) {
+                        return false;
+                    }
                 }
                 return failureCount < 1;
             },

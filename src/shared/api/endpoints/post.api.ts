@@ -111,24 +111,23 @@ export const commentsApi = {
     delete: (id: string) =>
         apiRequest<{ message?: string }>(`/comments/${encodeURIComponent(id)}`, { method: "DELETE" }),
 
-    getRootComments: (params: { postId: string | number; page?: number; limit?: number }) => {
-        const { postId, ...pagination } = params;
-        const queryParams = sanitizePaginationParams(pagination, 50);
+    getRootComments: (params: { postId: string | number; page?: number; limit?: number; sortBy?: "top" | "newest" }) => {
+        const { postId, sortBy, ...pagination } = params;
+        const queryParams = {
+            ...sanitizePaginationParams(pagination, 50),
+            ...(sortBy ? { sortBy } : {}),
+        };
         return apiRequest<RootCommentsResponse>(
             `/comments/post/${encodeURIComponent(String(postId))}/root`,
             { method: "GET", params: queryParams }
         ).catch(async (err) => {
             if ((err as { status?: number })?.status === 404) {
-                try {
-                    return await apiRequest<RootCommentsResponse>(
-                        `/comments/post/${encodeURIComponent(String(postId))}`,
-                        { method: "GET", params: queryParams }
-                    );
-                } catch {
-                    return { data: [], meta: { total: 0, page: 1, limit: 10, totalPages: 0 } };
-                }
+                return apiRequest<RootCommentsResponse>(
+                    `/comments/post/${encodeURIComponent(String(postId))}`,
+                    { method: "GET", params: queryParams }
+                );
             }
-            return { data: [], meta: { total: 0, page: 1, limit: 10, totalPages: 0 } };
+            throw err;
         });
     },
 

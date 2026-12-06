@@ -64,10 +64,11 @@ export interface CheckUsernameResponseDto {
 export interface UpdateProfileDto {
     username?: string;
     name?: string;
-    bio?: string | Record<string, unknown> | unknown[];
+    bio?: string | Record<string, unknown> | unknown[] | null;
     avatarUrl?: string;
     coverUrl?: string;
     gear?: Record<string, string>;
+    status?: string;
 }
 
 export interface UserSessionDto {

@@ -1,6 +1,7 @@
 
 import type { PostData, PostFileAttachment } from "../types";
-
+import { isApiEnabled } from "@/shared/api/client";
+import { uploadImageToR2 } from "@/shared/services/upload-service";
 import { isBlobUrl } from "./postAttachmentLimits";
 
 export interface EditableAttachment {
@@ -74,11 +75,24 @@ async function blobUrlToDataUrl(blobUrl: string): Promise<string> {
     });
 }
 
-async function resolveAttachmentUrl(url: string): Promise<string> {
-    if (isBlobUrl(url)) {
-        return blobUrlToDataUrl(url);
+async function resolveAttachmentUrl(attachment: EditableAttachment): Promise<string> {
+    if (isBlobUrl(attachment.url)) {
+        if (attachment.kind === "image" && isApiEnabled()) {
+            const response = await fetch(attachment.url);
+            const blob = await response.blob();
+            const file = new File([blob], attachment.name || "post-image.jpg", {
+                type: attachment.mimeType || blob.type || "image/jpeg",
+            });
+            const uploaded = await uploadImageToR2({ file, type: "post" });
+            const resolved = uploaded.imageUrl || uploaded.url;
+            if (!resolved || !/^https?:\/\//i.test(resolved)) {
+                throw new Error("Failed to resolve uploaded image URL");
+            }
+            return resolved;
+        }
+        return blobUrlToDataUrl(attachment.url);
     }
-    return url;
+    return attachment.url;
 }
 
 export async function prepareAttachmentsForSave(attachments: EditableAttachment[]): Promise<{
@@ -89,7 +103,7 @@ export async function prepareAttachmentsForSave(attachments: EditableAttachment[
     const files: PostFileAttachment[] = [];
 
     for (const attachment of attachments) {
-        const url = await resolveAttachmentUrl(attachment.url);
+        const url = await resolveAttachmentUrl(attachment);
 
         if (attachment.kind === "image") {
             images.push(url);

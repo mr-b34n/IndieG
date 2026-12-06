@@ -2,6 +2,20 @@ import { apiRequest, performTokenRefresh } from "../client";
 import { extractProfileList, extractUserProfile, sanitizePaginationParams } from "../extractors";
 import type { AuthForgotPasswordDto, AuthGoogleLoginDto, AuthLoginDto, AuthLoginResponse, AuthRegisterDto, AuthResendVerificationDto, AuthResetPasswordDto, ChangeEmailDto, ChangePasswordDto, CheckUsernameResponseDto, UpdateProfileDto, UpdateUserSettingsDto, UserProfileDto, UserSessionDto, UserSettingsDto } from "../types/auth.types";
 
+function getStoredRefreshToken(): string | null {
+    if (typeof window === "undefined") return null;
+    return (
+        localStorage.getItem("ludon_refresh_token") ||
+        localStorage.getItem("indieg_refresh_token") ||
+        localStorage.getItem("refresh_token")
+    );
+}
+
+function buildRefreshTokenHeader(): Record<string, string> {
+    const refreshToken = getStoredRefreshToken();
+    return refreshToken ? { "x-refresh-token": refreshToken } : {};
+}
+
 // =========================================================================
 // 1. AUTH SERVICES (/auth/*)
 // =========================================================================
@@ -66,13 +80,19 @@ export const authApi = {
         apiRequest<{ message?: string; email?: string }>("/auth/verify-email-change", { method: "GET", params: { token } }),
 
     getSessions: () =>
-        apiRequest<UserSessionDto[]>("/auth/sessions", { method: "GET" }),
+        apiRequest<UserSessionDto[]>("/auth/sessions", {
+            method: "GET",
+            headers: buildRefreshTokenHeader(),
+        }),
 
     revokeSession: (sessionId: string) =>
         apiRequest<{ message?: string }>(`/auth/sessions/${encodeURIComponent(sessionId)}`, { method: "DELETE" }),
 
     revokeAllSessions: () =>
-        apiRequest<{ message?: string }>("/auth/sessions", { method: "DELETE" }),
+        apiRequest<{ message?: string }>("/auth/sessions", {
+            method: "DELETE",
+            headers: buildRefreshTokenHeader(),
+        }),
 
     forgotPassword: (data: AuthForgotPasswordDto) =>
         apiRequest<{ message?: string }>("/auth/forgot-password", { method: "POST", body: data }),
@@ -103,6 +123,7 @@ export const usersApi = {
     getSessions: () =>
         apiRequest<UserSessionDto[]>("/auth/sessions", {
             method: "GET",
+            headers: buildRefreshTokenHeader(),
         }),
 
     revokeSession: async (sessionId: string) => {
@@ -110,7 +131,10 @@ export const usersApi = {
     },
 
     revokeAllSessions: () =>
-        apiRequest<{ message?: string }>("/auth/sessions", { method: "DELETE" }),
+        apiRequest<{ message?: string }>("/auth/sessions", {
+            method: "DELETE",
+            headers: buildRefreshTokenHeader(),
+        }),
 
     changePassword: (data: ChangePasswordDto) =>
         apiRequest<{ message?: string }>("/auth/change-password", { method: "PATCH", body: data }),

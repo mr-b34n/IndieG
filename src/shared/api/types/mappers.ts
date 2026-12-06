@@ -1,4 +1,5 @@
 import { DEFAULT_GAME_LOGO, DEFAULT_BG } from "@/shared/constants/images";
+import { translate } from "@/shared/hooks/useTranslate";
 import type { UserProfileDto } from "./auth.types";
 import type { CommunityDto } from "./community.types";
 import type { GameDto, GamePatchNoteDto, UnifiedGameDetailDto } from "./game.types";
@@ -33,6 +34,9 @@ export function mapPostDtoToPostData(rawInput: PostDto, authorName = "Gamer", au
     const upvotes = dto.upvotes ?? dto.likes ?? 0;
     const downvotes = dto.downvotes ?? 0;
     const score = dto.score ?? (upvotes - downvotes);
+    const normalizedTags = (dto.tags || []).map((tag) => String(tag).toLowerCase());
+    const isSpoiler = normalizedTags.includes("spoiler");
+    const isNsfw = normalizedTags.includes("nsfw");
 
     // Basic Community Information from updated backend response
     const resolvedCommunity = dto.community ? {
@@ -67,9 +71,12 @@ export function mapPostDtoToPostData(rawInput: PostDto, authorName = "Gamer", au
         comments: dto.commentsCount ?? 0,
         commentsCount: dto.commentsCount ?? 0,
         pinned: dto.pinned ?? false,
-        allowComments: dto.allowComments ?? true,
+        locked: dto.locked ?? false,
+        allowComments: dto.locked ? false : (dto.allowComments ?? true),
+        isSpoiler,
+        isNsfw,
         currentUserVoteType: typeof dto.currentUserVoteType === "number" ? dto.currentUserVoteType : 0,
-        timeAgo: dto.createdAt ? new Date(dto.createdAt).toLocaleDateString("vi-VN") : "Vừa xong",
+        timeAgo: dto.createdAt ? new Date(dto.createdAt).toLocaleDateString("en-US") : translate("time.justNow"),
         timestamp: dto.createdAt ? new Date(dto.createdAt).getTime() : Date.now(),
         createdAt: dto.createdAt,
         isBookmarked: dto.isBookmarked ?? false,
@@ -92,7 +99,7 @@ export function mapCommunityDtoToCommunityData(dto: CommunityDto) {
 
     return {
         id: dto.id,
-        name: dto.name || "Cộng đồng",
+        name: dto.name || translate("common.community"),
         slug: dto.slug || (raw.slug as string),
         logo: resolvedLogo,
         avatarUrl: resolvedLogo,
@@ -104,6 +111,10 @@ export function mapCommunityDtoToCommunityData(dto: CommunityDto) {
         membersCount: resolvedMembers,
         onlineNow: dto.onlineNow ?? 1,
         tags: dto.tags || [],
+        privacy: dto.privacy || (raw.privacy as string | undefined),
+        rules: dto.rules ?? (raw.rules as CommunityDto["rules"]),
+        isLocked: Boolean(dto.isLocked ?? raw.isLocked ?? false),
+        announcement: dto.announcement ?? (raw.announcement as string | undefined),
         joined: dto.joined === true || dto.isJoined === true,
         featured: dto.featured ?? false,
         game: dto.game,
@@ -113,17 +124,25 @@ export function mapCommunityDtoToCommunityData(dto: CommunityDto) {
     };
 }
 
+const NON_STEAM_APPIDS = new Set([999901]);
+
 export function mapGameDtoToGameData(dto: GameDto | UnifiedGameDetailDto | Record<string, unknown>) {
     const raw = dto as Record<string, unknown>;
     const appidNum = typeof raw.appid === "number" ? raw.appid : (typeof raw.appid === "string" && !isNaN(Number(raw.appid)) ? parseInt(raw.appid, 10) : undefined);
-    
-    // Resolve slug: check raw.slug, platform.slug, or generate slug from name
+    const hasSteamCdn = Boolean(appidNum && !NON_STEAM_APPIDS.has(appidNum));
+
+    // Resolve slug: prefer canonical DB/platform slug, else numeric appid for unsaved Steam results
     const platformObj = (raw.platform && typeof raw.platform === "object" ? raw.platform : {}) as Record<string, unknown>;
-    const slug = (raw.slug as string) || (platformObj.slug as string) || (raw.name ? String(raw.name).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "") : String(appidNum || "game"));
+    const slug =
+        (raw.slug as string) ||
+        (platformObj.slug as string) ||
+        (appidNum ? String(appidNum) : raw.name ? String(raw.name).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "") : "game");
 
     // Images
     const backgroundImage = (raw.background as string) || (raw.backgroundRaw as string) || undefined;
-    const headerImage = (raw.headerImage as string) || (appidNum ? `https://cdn.akamai.steamstatic.com/steam/apps/${appidNum}/header.jpg` : undefined);
+    const headerImage =
+        (raw.headerImage as string) ||
+        (hasSteamCdn ? `https://cdn.akamai.steamstatic.com/steam/apps/${appidNum}/header.jpg` : undefined);
     const capsuleImage = (raw.capsuleImage as string) || undefined;
     
     // For hero background, prefer background artwork, then headerImage
@@ -150,7 +169,7 @@ export function mapGameDtoToGameData(dto: GameDto | UnifiedGameDetailDto | Recor
     let releaseDate: string | undefined = undefined;
     let releaseDateComingSoon = false;
     if (appidNum === 730 && String(raw.name || "").toLowerCase().includes("counter-strike 2")) {
-        releaseDate = "27 Thg 09, 2023";
+        releaseDate = translate("common.cs2ReleaseDate");
     } else if (typeof raw.releaseDate === "string") {
         releaseDate = raw.releaseDate;
     } else if (raw.releaseDate && typeof raw.releaseDate === "object") {
@@ -245,8 +264,22 @@ export function mapGameDtoToGameData(dto: GameDto | UnifiedGameDetailDto | Recor
     const gameType = (raw.type as string) || "game";
     const shortDescription = (raw.shortDescription as string) || (raw.description as string) || "";
     const aboutTheGame = (raw.aboutTheGame as string) || shortDescription;
-    const communityId = (raw.communityId as string) || (platformObj.communityId as string) || undefined;
-    const steamAvailable = raw.steamAvailable !== false;
+    const rawComm = (platformObj.community || raw.community) as
+        | { id?: string; name?: string; logo?: string | null; backdrop?: string | null }
+        | undefined
+        | null;
+    const community = rawComm && rawComm.id
+        ? {
+              id: String(rawComm.id),
+              name: String(rawComm.name || ""),
+              logo: rawComm.logo ?? null,
+              backdrop: rawComm.backdrop ?? null,
+          }
+        : undefined;
+    const communityId = (raw.communityId as string) || (platformObj.communityId as string) || community?.id || undefined;
+    const steamAvailable = raw.steamAvailable === false
+        ? false
+        : Boolean(raw.steamAvailable === true || hasSteamCdn);
 
     return {
         slug,
@@ -256,7 +289,8 @@ export function mapGameDtoToGameData(dto: GameDto | UnifiedGameDetailDto | Recor
         tag: (raw.tag as string) || (raw.name as string) || "Game",
         type: gameType,
         communityId,
-        steamUrl: (raw.steamUrl as string) || (appidNum ? `https://store.steampowered.com/app/${appidNum}` : undefined),
+        community,
+        steamUrl: (raw.steamUrl as string) || (hasSteamCdn ? `https://store.steampowered.com/app/${appidNum}` : undefined),
         steamAvailable,
         developer,
         developers,
@@ -295,26 +329,34 @@ export function mapGameDtoToGameData(dto: GameDto | UnifiedGameDetailDto | Recor
 
 export function mapGamePatchNoteDtoToGamePatchNote(dto: GamePatchNoteDto | Record<string, unknown>): import("@/features/game/types").GamePatchNote {
     const raw = dto as Record<string, unknown>;
-    let date = "Gần đây";
+    let date = translate("common.recently");
     if (raw.createdAt) {
-        try {
-            date = new Date(raw.createdAt as string).toLocaleDateString("vi-VN");
-        } catch {
+        const parsed = new Date(raw.createdAt as string);
+        if (!Number.isNaN(parsed.getTime())) {
+            date = parsed.toLocaleDateString();
+        } else {
             date = String(raw.createdAt);
         }
     } else if (raw.date) {
         date = String(raw.date);
     }
 
+    const rawVersion = typeof raw.version === "string" ? raw.version.trim().replace(/^v+/i, "") : "";
+    const rawPostId = raw.postId;
+    const postId =
+        typeof rawPostId === "number" || (typeof rawPostId === "string" && rawPostId.trim().length > 0)
+            ? rawPostId
+            : undefined;
+
     return {
         id: String(raw.id || `patch-${Date.now()}`),
-        version: (raw.version as string) || "v1.0.0",
-        title: (raw.title as string) || (raw.titleVi as string) || "Bản cập nhật",
+        version: rawVersion || "1.0.0",
+        title: (raw.title as string) || (raw.titleVi as string) || translate("common.update"),
         titleVi: (raw.titleVi as string) || undefined,
         summary: (raw.summary as string) || (raw.summaryVi as string) || "",
         summaryVi: (raw.summaryVi as string) || undefined,
         type: ((raw.type as string)?.toLowerCase() as import("@/features/game/types").GamePatchNote["type"]) || "patch",
-        postId: typeof raw.postId === "number" ? raw.postId : undefined,
+        postId,
         date,
     };
 }
@@ -322,15 +364,19 @@ export function mapGamePatchNoteDtoToGamePatchNote(dto: GamePatchNoteDto | Recor
 export function mapUserProfileDtoToSearchUser(dto: UserProfileDto | Record<string, unknown>) {
     const raw = dto as Record<string, unknown>;
     const id = String(raw.id || raw.userId || "");
-    const username = (raw.username as string) || "gamer";
-    const formattedUsername = username.startsWith("@") ? username : `@${username}`;
+    const rawUsername = typeof raw.username === "string" ? raw.username.trim() : "";
+    const formattedUsername = rawUsername
+        ? rawUsername.startsWith("@")
+            ? rawUsername
+            : `@${rawUsername}`
+        : "";
     const bioText = typeof raw.bio === "string" ? raw.bio : "";
     const resolvedAvatar = (raw.avatarUrl as string) || (raw.avatar as string) || "";
     const status = (raw.status === "in-game" ? "in-game" : raw.status === "online" ? "online" : "offline") as "online" | "in-game" | "offline";
     const isOnline = Boolean(raw.isOnline ?? (status === "online" || status === "in-game"));
     return {
         id,
-        name: (raw.name as string) || (raw.displayName as string) || username || "Gamer",
+        name: (raw.name as string) || (raw.displayName as string) || rawUsername || "Gamer",
         username: formattedUsername,
         avatar: resolvedAvatar,
         avatarUrl: resolvedAvatar,
@@ -340,6 +386,8 @@ export function mapUserProfileDtoToSearchUser(dto: UserProfileDto | Record<strin
         game: (raw.game as string) || (raw.currentGame as string) || null,
         favoriteGame: (raw.favoriteGame as string) || (raw.game as string) || null,
         isFriend: Boolean(raw.isFriend || raw.friendStatus === "accepted"),
+        isPending: Boolean(raw.isPending || raw.friendStatus === "pending"),
+        friendshipId: typeof raw.friendshipId === "string" ? raw.friendshipId : undefined,
         badge: (raw.badge as string) || undefined,
     };
 }

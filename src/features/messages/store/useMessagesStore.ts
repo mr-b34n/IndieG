@@ -9,27 +9,33 @@ interface DmReadEvent {
 
 interface MessagesStoreState {
     onlineUserIds: Record<string, boolean>;
+    typingByConversation: Record<string, string | null>;
     unreadCount: number;
     activeConversationId: string | null;
     lastIncomingMessage: DirectMessageDto | null;
     lastReadEvent: DmReadEvent | null;
+    reconnectTick: number;
     setUserOnline: (userId: string, online: boolean) => void;
     mergeOnlineUsers: (queriedIds: string[], onlineIds: string[]) => void;
+    setPeerTyping: (conversationId: string, userId: string, isTyping: boolean) => void;
     setUnreadCount: (count: number) => void;
     incrementUnread: () => void;
     decrementUnread: (by?: number) => void;
     setActiveConversationId: (id: string | null) => void;
     pushIncomingMessage: (msg: DirectMessageDto, currentUserId?: string) => void;
     pushReadEvent: (ev: DmReadEvent) => void;
+    bumpReconnectTick: () => void;
     reset: () => void;
 }
 
 export const useMessagesStore = create<MessagesStoreState>((set, get) => ({
     onlineUserIds: {},
+    typingByConversation: {},
     unreadCount: 0,
     activeConversationId: null,
     lastIncomingMessage: null,
     lastReadEvent: null,
+    reconnectTick: 0,
 
     setUserOnline: (userId, online) => {
         if (!userId) return;
@@ -55,6 +61,28 @@ export const useMessagesStore = create<MessagesStoreState>((set, get) => ({
         });
     },
 
+    setPeerTyping: (conversationId, userId, isTyping) => {
+        if (!conversationId || !userId) return;
+        set((state) => {
+            if (isTyping) {
+                if (state.typingByConversation[conversationId] === userId) return state;
+                return {
+                    typingByConversation: {
+                        ...state.typingByConversation,
+                        [conversationId]: userId,
+                    },
+                };
+            }
+            if (state.typingByConversation[conversationId] !== userId) return state;
+            return {
+                typingByConversation: {
+                    ...state.typingByConversation,
+                    [conversationId]: null,
+                },
+            };
+        });
+    },
+
     setUnreadCount: (count) => set({ unreadCount: Math.max(0, count) }),
 
     incrementUnread: () => set((state) => ({ unreadCount: state.unreadCount + 1 })),
@@ -66,22 +94,36 @@ export const useMessagesStore = create<MessagesStoreState>((set, get) => ({
 
     pushIncomingMessage: (msg, currentUserId) => {
         const isIncoming = currentUserId ? msg.senderId !== currentUserId : true;
-        const isViewingConv = get().activeConversationId === msg.conversationId;
-        set((state) => ({
-            lastIncomingMessage: msg,
-            unreadCount:
-                isIncoming && !isViewingConv ? state.unreadCount + 1 : state.unreadCount,
-        }));
+        const isTabHidden =
+            typeof document !== "undefined" && document.visibilityState === "hidden";
+        const isViewingConv =
+            get().activeConversationId === msg.conversationId && !isTabHidden;
+        set((state) => {
+            const shouldClearTyping =
+                state.typingByConversation[msg.conversationId] === msg.senderId;
+            return {
+                lastIncomingMessage: msg,
+                unreadCount:
+                    isIncoming && !isViewingConv ? state.unreadCount + 1 : state.unreadCount,
+                typingByConversation: shouldClearTyping
+                    ? { ...state.typingByConversation, [msg.conversationId]: null }
+                    : state.typingByConversation,
+            };
+        });
     },
 
     pushReadEvent: (ev) => set({ lastReadEvent: ev }),
 
+    bumpReconnectTick: () => set((state) => ({ reconnectTick: state.reconnectTick + 1 })),
+
     reset: () =>
         set({
             onlineUserIds: {},
+            typingByConversation: {},
             unreadCount: 0,
             activeConversationId: null,
             lastIncomingMessage: null,
             lastReadEvent: null,
+            reconnectTick: 0,
         }),
 }));

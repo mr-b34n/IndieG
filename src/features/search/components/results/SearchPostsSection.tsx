@@ -1,6 +1,7 @@
 import { AppIcon as FontAwesomeIcon } from "@/shared/components/ui/Icon";
 import { UserAvatar } from "@/shared/components/ui/UserAvatar";
-import { CaretUp as faCaretUp, CaretDown as faCaretDown, Chat as faComment } from "@phosphor-icons/react";
+import { CaretUp as faCaretUp, Chat as faComment } from "@phosphor-icons/react";
+import { formatTimeAgo } from "@/shared/utils/formatTimeAgo";
 import type { PostData } from "@/features/post";
 import type { TranslateFn } from "@/shared/hooks/useTranslate";
 
@@ -27,7 +28,7 @@ export function SearchPostsSection({
         <div className="flex flex-col gap-2.5">
             <div className="flex items-baseline justify-between">
                 <h2 className="text-xs font-semibold uppercase tracking-wider text-text-muted">
-                    {t("search.postsTitle", { defaultValue: "Bài viết" })}
+                    {t("search.postsTitle")}
                 </h2>
                 {showViewAll && (
                     <button
@@ -35,10 +36,7 @@ export function SearchPostsSection({
                         onClick={onViewAll}
                         className="text-xs text-text-muted hover:text-text transition-colors cursor-pointer"
                     >
-                        {t("search.viewAllWithCount", {
-                            count: totalPosts,
-                            defaultValue: `Xem tất cả (${totalPosts})`,
-                        })}
+                        {t("search.viewAllWithCount", { count: totalPosts })}
                     </button>
                 )}
             </div>
@@ -46,7 +44,7 @@ export function SearchPostsSection({
             <div className="flex flex-col gap-2">
                 {posts.map((post) => {
                     const authorName =
-                        typeof post.author === "string" ? post.author : post.author?.name || "Vô danh";
+                        typeof post.author === "string" ? post.author : post.author?.name || t("common.anonymous");
                     const authorAvatar =
                         typeof post.author === "object"
                             ? post.author?.avatarUrl || post.author?.avatar
@@ -57,8 +55,16 @@ export function SearchPostsSection({
                     return (
                         <div
                             key={post.id}
+                            role="button"
+                            tabIndex={0}
                             onClick={() => onOpenPost(post.id)}
-                            className="group flex flex-col p-4 rounded-xl bg-surface hover:bg-surface-hover transition-colors cursor-pointer gap-2"
+                            onKeyDown={(e) => {
+                                if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+                                    e.preventDefault();
+                                    onOpenPost(post.id);
+                                }
+                            }}
+                            className="group flex flex-col p-4 rounded-xl bg-surface hover:bg-surface-hover transition-colors cursor-pointer gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
                         >
                             <div className="flex items-center justify-between text-xs">
                                 <div className="flex items-center gap-2">
@@ -72,13 +78,13 @@ export function SearchPostsSection({
                                     {post.community && (
                                         <>
                                             <span className="text-text-faint">
-                                                {t("search.inCommunity", { defaultValue: "trong" })}
+                                                {t("search.inCommunity")}
                                             </span>
                                             <span className="text-text-muted truncate">{post.community.name}</span>
                                         </>
                                     )}
                                 </div>
-                                <span className="text-[11px] text-text-faint">{post.timeAgo}</span>
+                                <span className="text-[11px] text-text-faint">{formatTimeAgo(post.timeAgo, t)}</span>
                             </div>
 
                             {post.title && (
@@ -89,13 +95,12 @@ export function SearchPostsSection({
 
                             <div className="flex items-center justify-between text-xs text-text-faint pt-1">
                                 <div className="flex items-center gap-3">
-                                    <div className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-surface-inner text-text-muted">
+                                    <span className="flex items-center gap-1 text-text-muted">
                                         <FontAwesomeIcon icon={faCaretUp} className="text-xs" />
-                                        <span className="text-[11px] font-semibold text-text min-w-[1rem] text-center">
+                                        <span className="text-[11px] font-semibold text-text">
                                             {score}
                                         </span>
-                                        <FontAwesomeIcon icon={faCaretDown} className="text-xs" />
-                                    </div>
+                                    </span>
                                     <span className="flex items-center gap-1.5 text-text-muted">
                                         <FontAwesomeIcon icon={faComment} className="text-xs" />
                                         <span>{commentsCount}</span>

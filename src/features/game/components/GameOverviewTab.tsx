@@ -1,9 +1,10 @@
-import React, { useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AppIcon as FontAwesomeIcon } from "@/shared/components/ui/Icon";
-import { CaretLeft as faChevronLeft, CaretRight as faChevronRight, ArrowsOut as faExpand, Cpu as faMicrochip, Monitor as faDesktop, Memory as faMemory, HardDrive as faHdd } from "@phosphor-icons/react";
+import { CaretLeft as faChevronLeft, CaretRight as faChevronRight, ArrowsOut as faExpand, Cpu as faMicrochip, Monitor as faDesktop, Memory as faMemory, HardDrive as faHdd, GameController as faGamepad, ImageBroken as faImageBroken } from "@phosphor-icons/react";
 import { useNavigate } from "@tanstack/react-router";
 import { useTranslation } from "@/shared/hooks/useTranslate";
 import { Lightbox } from "@/shared/components/ui/Lightbox";
+import { sanitizeHtml } from "@/shared/utils/sanitizeHtml";
 import { type GameData, type GameScreenshotItem, type GameTabType } from "../types";
 
 interface GameOverviewTabProps {
@@ -18,39 +19,83 @@ export const GameOverviewTab: React.FC<GameOverviewTabProps> = ({
     game,
     relatedGames = [],
 }) => {
-    const { lang } = useTranslation();
-    const isVietnamese = lang === "vi";
+    const { t } = useTranslation();
     const navigate = useNavigate();
 
     const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
     const [selectedMediaIndex, setSelectedMediaIndex] = useState(0);
     const [showFullDesc, setShowFullDesc] = useState(false);
+    const [isDescOverflowing, setIsDescOverflowing] = useState(false);
+    const [failedUrls, setFailedUrls] = useState<Record<string, boolean>>({});
+    const descRef = useRef<HTMLDivElement>(null);
+
+    const markUrlFailed = (url?: string) => {
+        if (!url) return;
+        setFailedUrls((prev) => (prev[url] ? prev : { ...prev, [url]: true }));
+    };
 
     // Resolve structured screenshot items (thumbnail vs full)
-    const screenshotItems: GameScreenshotItem[] =
-        game.screenshotItems && game.screenshotItems.length > 0
-            ? game.screenshotItems
-            : (game.screenshots || []).map((s, idx) => ({ id: idx, thumbnail: s, full: s }));
+    const screenshotItems: GameScreenshotItem[] = useMemo(
+        () =>
+            game.screenshotItems && game.screenshotItems.length > 0
+                ? game.screenshotItems
+                : (game.screenshots || []).map((s, idx) => ({ id: idx, thumbnail: s, full: s })),
+        [game.screenshotItems, game.screenshots]
+    );
 
     const hasMedia = screenshotItems.length > 0;
-    const activeMedia = screenshotItems[selectedMediaIndex] || screenshotItems[0];
-    const fullImagesList = screenshotItems.map((item) => item.full);
+    const safeMediaIndex = hasMedia ? Math.min(Math.max(0, selectedMediaIndex), screenshotItems.length - 1) : 0;
+    const activeMedia = screenshotItems[safeMediaIndex];
+    const fullImagesList = useMemo(() => screenshotItems.map((item) => item.full), [screenshotItems]);
+
+    const gameIdentityKey = `${game.appid ?? ""}:${game.slug}`;
+    const [prevGameKey, setPrevGameKey] = useState(gameIdentityKey);
+    if (gameIdentityKey !== prevGameKey) {
+        setPrevGameKey(gameIdentityKey);
+        setSelectedMediaIndex(0);
+        setShowFullDesc(false);
+        setLightboxIndex(null);
+    }
 
     const handlePrevMedia = (e: React.MouseEvent) => {
         e.stopPropagation();
-        setSelectedMediaIndex((prev) => (prev === 0 ? screenshotItems.length - 1 : prev - 1));
+        setSelectedMediaIndex((prev) => {
+            const clamped = Math.min(Math.max(0, prev), screenshotItems.length - 1);
+            return clamped === 0 ? screenshotItems.length - 1 : clamped - 1;
+        });
     };
 
     const handleNextMedia = (e: React.MouseEvent) => {
         e.stopPropagation();
-        setSelectedMediaIndex((prev) => (prev === screenshotItems.length - 1 ? 0 : prev + 1));
+        setSelectedMediaIndex((prev) => {
+            const clamped = Math.min(Math.max(0, prev), screenshotItems.length - 1);
+            return clamped === screenshotItems.length - 1 ? 0 : clamped + 1;
+        });
     };
 
-    // Clean and prepare HTML string for aboutTheGame
+    // Clean and sanitize HTML string for aboutTheGame
     const rawAboutText = game.aboutTheGame || game.shortDescription || game.description || "";
+    const sanitizedAboutHtml = useMemo(() => sanitizeHtml(rawAboutText), [rawAboutText]);
     const shortDescText = game.shortDescription && game.shortDescription !== game.aboutTheGame
         ? game.shortDescription
         : null;
+
+    useEffect(() => {
+        const el = descRef.current;
+        if (!el) {
+            setIsDescOverflowing(false);
+            return;
+        }
+        const checkOverflow = () => {
+            setIsDescOverflowing(el.scrollHeight > 310);
+        };
+        checkOverflow();
+        if (typeof ResizeObserver !== "undefined") {
+            const observer = new ResizeObserver(checkOverflow);
+            observer.observe(el);
+            return () => observer.disconnect();
+        }
+    }, [sanitizedAboutHtml]);
 
     return (
         <div className="flex flex-col gap-10 text-text">
@@ -58,7 +103,7 @@ export const GameOverviewTab: React.FC<GameOverviewTabProps> = ({
             <section className="flex flex-col relative">
                 <div className="flex items-center justify-between mb-4">
                     <h2 className="text-xl font-bold tracking-tight text-text">
-                        {isVietnamese ? "Giới thiệu trò chơi" : "About the Game"}
+                        {t("game.aboutTitle")}
                     </h2>
                     <span className="text-3xl sm:text-4xl font-serif text-text-muted/30 select-none leading-none pointer-events-none">
                         “
@@ -73,65 +118,81 @@ export const GameOverviewTab: React.FC<GameOverviewTabProps> = ({
                     )}
 
                     <div
-                        className={`prose prose-invert max-w-none text-text-muted font-normal leading-relaxed break-words [&_h2]:text-text [&_h2]:text-base [&_h2]:font-bold [&_h2]:mt-6 [&_h2]:mb-2.5 [&_h3]:text-text [&_h3]:text-sm [&_h3]:font-semibold [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:my-3 [&_ul]:space-y-1.5 [&_li]:my-1 [&_p]:my-3 [&_strong]:text-text [&_strong]:font-semibold [&_br]:leading-relaxed ${
-                            !showFullDesc && rawAboutText.length > 500 ? "max-h-[300px] overflow-hidden" : ""
+                        ref={descRef}
+                        className={`prose prose-invert max-w-none text-text-muted font-normal leading-relaxed break-words [&_img]:max-w-full [&_img]:h-auto [&_h2]:text-text [&_h2]:text-base [&_h2]:font-bold [&_h2]:mt-6 [&_h2]:mb-2.5 [&_h3]:text-text [&_h3]:text-sm [&_h3]:font-semibold [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:my-3 [&_ul]:space-y-1.5 [&_li]:my-1 [&_p]:my-3 [&_strong]:text-text [&_strong]:font-semibold [&_br]:leading-relaxed ${
+                            !showFullDesc && isDescOverflowing ? "max-h-[300px] overflow-hidden" : ""
                         }`}
                         dangerouslySetInnerHTML={{
-                            __html: rawAboutText || (isVietnamese ? "Đang cập nhật thông tin giới thiệu." : "No description available."),
+                            __html: sanitizedAboutHtml || t("game.noDescription"),
                         }}
                     />
-                    {!showFullDesc && rawAboutText.length > 500 && (
+                    {!showFullDesc && isDescOverflowing && (
                         <div className="absolute bottom-0 left-0 right-0 h-24 bg-gradient-to-t from-background to-transparent pointer-events-none" />
                     )}
                 </div>
 
-                {rawAboutText.length > 500 && (
+                {isDescOverflowing && (
                     <div className="pt-2">
                         <button
                             type="button"
                             onClick={() => setShowFullDesc(!showFullDesc)}
                             className="text-xs font-semibold text-primary hover:text-primary-hover transition-colors cursor-pointer"
                         >
-                            {showFullDesc
-                                ? (isVietnamese ? "Thu gọn" : "Show less")
-                                : (isVietnamese ? "Đọc thêm" : "Read more")}
+                            {showFullDesc ? t("game.showLess") : t("game.readMore")}
                         </button>
                     </div>
                 )}
             </section>
 
             {/* 2. SCREENSHOTS & GAMEPLAY GALLERY (Restrained radius & effect, outline on focus) */}
-            {hasMedia && (
+            {hasMedia && activeMedia && (
                 <section className="flex flex-col gap-3">
                     <div className="flex items-center justify-between">
                         <h2 className="text-xl font-bold tracking-tight text-text">
-                            {isVietnamese ? "Hình ảnh & Gameplay" : "Screenshots & Gameplay"}
+                            {t("game.screenshotsGameplayTitle")}
                         </h2>
                         <span className="text-xs font-mono text-text-muted font-medium bg-surface/60 px-2 py-0.5 rounded border border-border/20">
-                            {selectedMediaIndex + 1} / {screenshotItems.length}
+                            {safeMediaIndex + 1} / {screenshotItems.length}
                         </span>
                     </div>
 
-                    {/* Image Viewport (Restrained radius, no heavy effect) */}
+                    {/* Image Viewport (Restrained radius, keyboard-accessible) */}
                     <div
-                        className="w-full aspect-video bg-black rounded overflow-hidden cursor-pointer relative group border border-border/20"
-                        onClick={() => setLightboxIndex(selectedMediaIndex)}
+                        role="button"
+                        tabIndex={0}
+                        aria-label={t("game.viewFullSize")}
+                        className="w-full aspect-video bg-black rounded overflow-hidden cursor-pointer relative group border border-border/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                        onClick={() => setLightboxIndex(safeMediaIndex)}
+                        onKeyDown={(e) => {
+                            if (e.key === "Enter" || e.key === " ") {
+                                e.preventDefault();
+                                setLightboxIndex(safeMediaIndex);
+                            }
+                        }}
                     >
-                        <img
-                            src={activeMedia.full}
-                            alt={`Screenshot ${selectedMediaIndex + 1}`}
-                            className="w-full h-full object-cover"
-                        />
+                        {!failedUrls[activeMedia.full] ? (
+                            <img
+                                src={activeMedia.full}
+                                alt={t("game.screenshotAlt", { index: safeMediaIndex + 1 })}
+                                onError={() => markUrlFailed(activeMedia.full)}
+                                className="w-full h-full object-cover"
+                            />
+                        ) : (
+                            <div className="w-full h-full flex flex-col items-center justify-center gap-2 text-text-muted bg-surface/40">
+                                <FontAwesomeIcon icon={faImageBroken} className="text-2xl opacity-50" />
+                                <span className="text-xs">{t("game.screenshotAlt", { index: safeMediaIndex + 1 })}</span>
+                            </div>
+                        )}
 
                         {/* Top-Left Image Counter Overlay */}
                         <div className="absolute top-3 left-3 bg-black/60 text-white text-[11px] px-2 py-0.5 rounded font-mono pointer-events-none">
-                            {selectedMediaIndex + 1} / {screenshotItems.length}
+                            {safeMediaIndex + 1} / {screenshotItems.length}
                         </div>
 
                         {/* Expand Button Overlay */}
-                        <div className="absolute bottom-3 right-3 opacity-0 group-hover:opacity-100 transition-opacity bg-black/75 hover:bg-black text-white text-xs px-2.5 py-1 rounded flex items-center gap-1.5">
+                        <div className="absolute bottom-3 right-3 opacity-85 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-visible:opacity-100 transition-opacity bg-black/75 hover:bg-black text-white text-xs px-2.5 py-1 rounded flex items-center gap-1.5 pointer-events-none">
                             <FontAwesomeIcon icon={faExpand} className="text-xs" />
-                            <span>{isVietnamese ? "Xem toàn màn hình" : "View full size"}</span>
+                            <span>{t("game.viewFullSize")}</span>
                         </div>
 
                         {/* Previous & Next Navigation Controls */}
@@ -139,17 +200,21 @@ export const GameOverviewTab: React.FC<GameOverviewTabProps> = ({
                             <>
                                 <button
                                     type="button"
+                                    aria-label={t("game.previousImage")}
                                     onClick={handlePrevMedia}
-                                    className="absolute left-3 top-1/2 -translate-y-1/2 w-8 h-8 rounded bg-black/60 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity hover:bg-black/90 cursor-pointer"
-                                    title={isVietnamese ? "Ảnh trước" : "Previous"}
+                                    onKeyDown={(e) => e.stopPropagation()}
+                                    className="absolute left-3 top-1/2 -translate-y-1/2 w-8 h-8 rounded bg-black/65 text-white flex items-center justify-center opacity-85 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity hover:bg-black/90 cursor-pointer"
+                                    title={t("game.previousImage")}
                                 >
                                     <FontAwesomeIcon icon={faChevronLeft} className="text-xs" />
                                 </button>
                                 <button
                                     type="button"
+                                    aria-label={t("game.nextImage")}
                                     onClick={handleNextMedia}
-                                    className="absolute right-3 top-1/2 -translate-y-1/2 w-8 h-8 rounded bg-black/60 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity hover:bg-black/90 cursor-pointer"
-                                    title={isVietnamese ? "Ảnh sau" : "Next"}
+                                    onKeyDown={(e) => e.stopPropagation()}
+                                    className="absolute right-3 top-1/2 -translate-y-1/2 w-8 h-8 rounded bg-black/65 text-white flex items-center justify-center opacity-85 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity hover:bg-black/90 cursor-pointer"
+                                    title={t("game.nextImage")}
                                 >
                                     <FontAwesomeIcon icon={faChevronRight} className="text-xs" />
                                 </button>
@@ -161,21 +226,28 @@ export const GameOverviewTab: React.FC<GameOverviewTabProps> = ({
                     <div className="flex gap-2.5 overflow-x-auto pb-2 pt-1 scrollbar-thin snap-x">
                         {screenshotItems.map((item, idx) => (
                             <button
-                                key={item.id ?? idx}
+                                key={`${item.id ?? "thumb"}-${idx}`}
                                 type="button"
                                 onClick={() => setSelectedMediaIndex(idx)}
-                                className={`relative w-28 sm:w-36 aspect-video shrink-0 rounded overflow-hidden snap-start cursor-pointer transition-all ${
-                                    selectedMediaIndex === idx
+                                className={`relative w-28 sm:w-36 aspect-video shrink-0 rounded overflow-hidden snap-start cursor-pointer transition-all bg-surface ${
+                                    safeMediaIndex === idx
                                         ? "outline outline-2 outline-primary outline-offset-1 opacity-100"
                                         : "opacity-60 hover:opacity-100"
                                 }`}
                             >
-                                <img
-                                    src={item.thumbnail}
-                                    className="w-full h-full object-cover"
-                                    alt={`Thumbnail ${idx + 1}`}
-                                    loading="lazy"
-                                />
+                                {!failedUrls[item.thumbnail] ? (
+                                    <img
+                                        src={item.thumbnail}
+                                        className="w-full h-full object-cover"
+                                        alt={t("game.thumbnailAlt", { index: idx + 1 })}
+                                        loading="lazy"
+                                        onError={() => markUrlFailed(item.thumbnail)}
+                                    />
+                                ) : (
+                                    <div className="w-full h-full flex items-center justify-center text-text-muted/50">
+                                        <FontAwesomeIcon icon={faImageBroken} className="text-sm" />
+                                    </div>
+                                )}
                             </button>
                         ))}
                     </div>
@@ -187,7 +259,7 @@ export const GameOverviewTab: React.FC<GameOverviewTabProps> = ({
                 <section className="flex flex-col gap-3 pt-2">
                     <div>
                         <h2 className="text-xl font-bold tracking-tight text-text">
-                            {isVietnamese ? "Cấu hình yêu cầu" : "System Requirements"}
+                            {t("game.systemReqsTitle")}
                         </h2>
                     </div>
 
@@ -196,14 +268,14 @@ export const GameOverviewTab: React.FC<GameOverviewTabProps> = ({
                             <div className="p-4 rounded-md bg-surface/35 border border-border/20 flex flex-col gap-3">
                                 <span className="text-xs font-bold uppercase tracking-wider text-primary flex items-center gap-2">
                                     <span className="w-1.5 h-1.5 rounded-full bg-primary" />
-                                    <span>{isVietnamese ? "Cấu hình tối thiểu" : "Minimum Requirements"}</span>
+                                    <span>{t("game.minimumReqsTitle")}</span>
                                 </span>
                                 <div className="flex flex-col divide-y divide-border/15 text-xs">
                                     {game.systemReqs.minimum.os && (
                                         <div className="py-2 flex items-start justify-between gap-3 first:pt-0">
                                             <span className="text-text-muted flex items-center gap-1.5 shrink-0">
                                                 <FontAwesomeIcon icon={faDesktop} className="text-[10px] text-text-muted/60" />
-                                                <span>OS</span>
+                                                <span>{t("game.os")}</span>
                                             </span>
                                             <span className="text-text font-medium text-right">{game.systemReqs.minimum.os}</span>
                                         </div>
@@ -212,7 +284,7 @@ export const GameOverviewTab: React.FC<GameOverviewTabProps> = ({
                                         <div className="py-2 flex items-start justify-between gap-3">
                                             <span className="text-text-muted flex items-center gap-1.5 shrink-0">
                                                 <FontAwesomeIcon icon={faMicrochip} className="text-[10px] text-text-muted/60" />
-                                                <span>CPU</span>
+                                                <span>{t("game.cpu")}</span>
                                             </span>
                                             <span className="text-text font-medium text-right">{game.systemReqs.minimum.cpu}</span>
                                         </div>
@@ -221,7 +293,7 @@ export const GameOverviewTab: React.FC<GameOverviewTabProps> = ({
                                         <div className="py-2 flex items-start justify-between gap-3">
                                             <span className="text-text-muted flex items-center gap-1.5 shrink-0">
                                                 <FontAwesomeIcon icon={faMemory} className="text-[10px] text-text-muted/60" />
-                                                <span>RAM</span>
+                                                <span>{t("game.ram")}</span>
                                             </span>
                                             <span className="text-text font-medium text-right">{game.systemReqs.minimum.ram}</span>
                                         </div>
@@ -230,7 +302,7 @@ export const GameOverviewTab: React.FC<GameOverviewTabProps> = ({
                                         <div className="py-2 flex items-start justify-between gap-3">
                                             <span className="text-text-muted flex items-center gap-1.5 shrink-0">
                                                 <FontAwesomeIcon icon={faDesktop} className="text-[10px] text-text-muted/60" />
-                                                <span>GPU</span>
+                                                <span>{t("game.gpu")}</span>
                                             </span>
                                             <span className="text-text font-medium text-right">{game.systemReqs.minimum.gpu}</span>
                                         </div>
@@ -239,7 +311,7 @@ export const GameOverviewTab: React.FC<GameOverviewTabProps> = ({
                                         <div className="py-2 flex items-start justify-between gap-3 last:pb-0">
                                             <span className="text-text-muted flex items-center gap-1.5 shrink-0">
                                                 <FontAwesomeIcon icon={faHdd} className="text-[10px] text-text-muted/60" />
-                                                <span>Storage</span>
+                                                <span>{t("game.storage")}</span>
                                             </span>
                                             <span className="text-text font-medium text-right">{game.systemReqs.minimum.storage}</span>
                                         </div>
@@ -252,14 +324,14 @@ export const GameOverviewTab: React.FC<GameOverviewTabProps> = ({
                             <div className="p-4 rounded-md bg-surface/35 border border-border/20 flex flex-col gap-3">
                                 <span className="text-xs font-bold uppercase tracking-wider text-emerald-400 flex items-center gap-2">
                                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                                    <span>{isVietnamese ? "Cấu hình khuyến nghị" : "Recommended Requirements"}</span>
+                                    <span>{t("game.recommendedReqsTitle")}</span>
                                 </span>
                                 <div className="flex flex-col divide-y divide-border/15 text-xs">
                                     {game.systemReqs.recommended.os && (
                                         <div className="py-2 flex items-start justify-between gap-3 first:pt-0">
                                             <span className="text-text-muted flex items-center gap-1.5 shrink-0">
                                                 <FontAwesomeIcon icon={faDesktop} className="text-[10px] text-text-muted/60" />
-                                                <span>OS</span>
+                                                <span>{t("game.os")}</span>
                                             </span>
                                             <span className="text-text font-medium text-right">{game.systemReqs.recommended.os}</span>
                                         </div>
@@ -268,7 +340,7 @@ export const GameOverviewTab: React.FC<GameOverviewTabProps> = ({
                                         <div className="py-2 flex items-start justify-between gap-3">
                                             <span className="text-text-muted flex items-center gap-1.5 shrink-0">
                                                 <FontAwesomeIcon icon={faMicrochip} className="text-[10px] text-text-muted/60" />
-                                                <span>CPU</span>
+                                                <span>{t("game.cpu")}</span>
                                             </span>
                                             <span className="text-text font-medium text-right">{game.systemReqs.recommended.cpu}</span>
                                         </div>
@@ -277,7 +349,7 @@ export const GameOverviewTab: React.FC<GameOverviewTabProps> = ({
                                         <div className="py-2 flex items-start justify-between gap-3">
                                             <span className="text-text-muted flex items-center gap-1.5 shrink-0">
                                                 <FontAwesomeIcon icon={faMemory} className="text-[10px] text-text-muted/60" />
-                                                <span>RAM</span>
+                                                <span>{t("game.ram")}</span>
                                             </span>
                                             <span className="text-text font-medium text-right">{game.systemReqs.recommended.ram}</span>
                                         </div>
@@ -286,7 +358,7 @@ export const GameOverviewTab: React.FC<GameOverviewTabProps> = ({
                                         <div className="py-2 flex items-start justify-between gap-3">
                                             <span className="text-text-muted flex items-center gap-1.5 shrink-0">
                                                 <FontAwesomeIcon icon={faDesktop} className="text-[10px] text-text-muted/60" />
-                                                <span>GPU</span>
+                                                <span>{t("game.gpu")}</span>
                                             </span>
                                             <span className="text-text font-medium text-right">{game.systemReqs.recommended.gpu}</span>
                                         </div>
@@ -295,7 +367,7 @@ export const GameOverviewTab: React.FC<GameOverviewTabProps> = ({
                                         <div className="py-2 flex items-start justify-between gap-3 last:pb-0">
                                             <span className="text-text-muted flex items-center gap-1.5 shrink-0">
                                                 <FontAwesomeIcon icon={faHdd} className="text-[10px] text-text-muted/60" />
-                                                <span>Storage</span>
+                                                <span>{t("game.storage")}</span>
                                             </span>
                                             <span className="text-text font-medium text-right">{game.systemReqs.recommended.storage}</span>
                                         </div>
@@ -312,33 +384,43 @@ export const GameOverviewTab: React.FC<GameOverviewTabProps> = ({
                 <section className="flex flex-col gap-3 pt-2">
                     <div>
                         <h2 className="text-xl font-bold tracking-tight text-text">
-                            {isVietnamese ? "Trò chơi tương tự" : "Related Games"}
+                            {t("game.relatedGamesTitle")}
                         </h2>
                     </div>
 
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-                        {relatedGames.map((rg) => {
+                        {relatedGames.map((rg, idx) => {
                             const targetSlug = rg.slug || (rg.appid ? String(rg.appid) : "");
+                            const thumbUrl = rg.capsuleImage || rg.headerImage || rg.background;
                             return (
-                                <div
-                                    key={rg.appid || rg.slug}
+                                <button
+                                    key={`${rg.appid || rg.slug || "related"}-${idx}`}
+                                    type="button"
+                                    disabled={!targetSlug}
                                     onClick={() => {
                                         if (targetSlug) {
                                             navigate({ to: "/game/$gameSlug", params: { gameSlug: targetSlug } });
                                         }
                                     }}
-                                    className="group cursor-pointer flex flex-col gap-2 transition-transform"
+                                    className="group cursor-pointer disabled:cursor-default flex flex-col gap-2 text-left transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded"
                                 >
                                     <div className="w-full aspect-[460/215] rounded overflow-hidden bg-surface relative ring-1 ring-border/20">
-                                        <img
-                                            src={rg.capsuleImage || rg.headerImage || rg.background}
-                                            alt={rg.name}
-                                            className="w-full h-full object-cover"
-                                            loading="lazy"
-                                        />
+                                        {thumbUrl && !failedUrls[thumbUrl] ? (
+                                            <img
+                                                src={thumbUrl}
+                                                alt={rg.name}
+                                                onError={() => markUrlFailed(thumbUrl)}
+                                                className="w-full h-full object-cover"
+                                                loading="lazy"
+                                            />
+                                        ) : (
+                                            <div className="w-full h-full flex items-center justify-center text-text-muted/40">
+                                                <FontAwesomeIcon icon={faGamepad} className="text-xl" />
+                                            </div>
+                                        )}
                                         {rg.isFree && (
                                             <span className="absolute top-2 left-2 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-black/80 text-emerald-400 rounded">
-                                                {isVietnamese ? "Miễn phí" : "Free"}
+                                                {t("game.freeBadge")}
                                             </span>
                                         )}
                                     </div>
@@ -353,7 +435,7 @@ export const GameOverviewTab: React.FC<GameOverviewTabProps> = ({
                                             </span>
                                         )}
                                     </div>
-                                </div>
+                                </button>
                             );
                         })}
                     </div>

@@ -1,6 +1,8 @@
 import React, { useMemo, memo } from "react";
 import { useTranslation } from "@/shared/hooks/useTranslate";
-import { MarkdownContent, parseInlineMarkdown } from "@/shared/components/ui/MarkdownContent";
+import { MarkdownContent } from "@/shared/components/ui/MarkdownContent";
+import { parseInlineMarkdown } from "@/shared/components/ui/parseInlineMarkdown";
+import { getFacebookSnippet } from "./postContentUtils";
 
 export interface PostContentProps {
     content?: string;
@@ -8,21 +10,6 @@ export interface PostContentProps {
     isExpanded: boolean;
     onExpand: (e: React.MouseEvent) => void;
     onCollapse?: (e: React.MouseEvent) => void;
-}
-
-export function getFacebookSnippet(text: string, maxLen = 220): string {
-    const cleanLines = text
-        .split(/\r?\n/)
-        .map((l) => l.replace(/^#{1,6}\s+/, "").replace(/^>\s?/, "").replace(/^```\w*/, "").replace(/^[-*]\s+/, ""))
-        .filter((l) => l.trim().length > 0);
-
-    const firstTwo = cleanLines.slice(0, 2).join(" ");
-    if (firstTwo.length <= maxLen && cleanLines.length <= 2) {
-        return firstTwo;
-    }
-    const sliced = firstTwo.slice(0, maxLen);
-    const lastSpace = sliced.lastIndexOf(" ");
-    return (lastSpace > 140 ? sliced.slice(0, lastSpace) : sliced).trim();
 }
 
 export const PostContent = memo(({
@@ -64,7 +51,7 @@ export const PostContent = memo(({
                             }}
                             className="block font-bold text-text-muted hover:text-text hover:underline cursor-pointer mt-2 text-xs sm:text-sm select-none"
                         >
-                            {t('common.showLess', { defaultValue: 'Thu gọn' })}
+                            {t('common.showLess')}
                         </button>
                     )}
                 </div>
@@ -88,7 +75,7 @@ export const PostContent = memo(({
                             }}
                             className="font-bold text-text hover:text-primary hover:underline cursor-pointer ml-1 inline text-[13px] sm:text-[14px] select-none"
                         >
-                            ... {t('common.seeMore', { defaultValue: 'Xem thêm' })}
+                            ... {t('post.seeMore')}
                         </button>
                     )}
                 </div>
