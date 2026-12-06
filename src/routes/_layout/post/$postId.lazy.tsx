@@ -1,15 +1,13 @@
-import { createLazyFileRoute, useNavigate, useRouter, Link } from '@tanstack/react-router'
-import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faSpinner, faArrowLeft } from '@fortawesome/free-solid-svg-icons';
+import { createLazyFileRoute, useCanGoBack, useNavigate, useRouter, Link } from '@tanstack/react-router';
+import { AppIcon as FontAwesomeIcon } from "@/shared/components/ui/Icon";
+import { CircleNotch as faSpinner, ArrowLeft as faArrowLeft } from "@phosphor-icons/react";
 import { useDocumentTitle } from '@/shared/hooks/useDocumentTitle';
-import { useKeyboardShortcut } from '@/shared/hooks/useKeyboardShortcut.ts';
-import { CommentSection, getCurrentAuthor, Post, usePostsStore, useFeedNavigationStore, type PostData } from '@/features/post';
-import { usePostDetailQuery, useUpdatePostMutation, useDeletePostMutation } from '@/shared/api/useQueries';
+import { CommentSection, Post, usePostsStore, useFeedNavigationStore } from '@/features/post';
+import { usePostDetailQuery } from '@/shared/api/useQueries';
 import { mapPostDtoToPostData } from '@/shared/api';
-import { useEffect, useMemo } from 'react';
+import { useCallback, useEffect, useMemo } from 'react';
 import { useRegisterOverlay } from '@/shared/utils/overlayManager';
 import { useTranslation } from '@/shared/hooks/useTranslate';
-
 
 export const Route = createLazyFileRoute('/_layout/post/$postId')({
     component: PostDetail,
@@ -21,37 +19,27 @@ function PostDetail() {
     const { postId } = Route.useParams();
     const navigate = useNavigate();
     const router = useRouter();
+    const canGoBack = useCanGoBack();
 
-    // TanStack Query for Post Detail
-    const { data: postDto, isLoading: isQueryLoading } = usePostDetailQuery(postId);
-    const updatePostMutation = useUpdatePostMutation();
-    const deletePostMutation = useDeletePostMutation();
+    const { data: postDto, isLoading: isQueryLoading, error: postError } = usePostDetailQuery(postId);
 
     const localPost = usePostsStore((state) => state.getPostById(postId));
-    const updatePost = usePostsStore((state) => state.updatePost);
-    const deletePost = usePostsStore((state) => state.deletePost);
+    const postOverride = usePostsStore((state) => state.overrides[String(postId)]);
     const addPost = usePostsStore((state) => state.addPost);
-    const currentAuthor = getCurrentAuthor();
 
     useEffect(() => {
-        if (postDto && !localPost) {
-            const mapped = mapPostDtoToPostData(postDto);
-            addPost(mapped);
-        } else if (postDto && localPost && localPost.currentUserVoteType === undefined && typeof postDto.currentUserVoteType === "number") {
-            updatePost(postId, {
-                currentUserVoteType: postDto.currentUserVoteType,
-                upvotes: postDto.upvotes ?? postDto.likes,
-                downvotes: postDto.downvotes,
-                likes: postDto.upvotes ?? postDto.likes,
-            });
+        if (postDto) {
+            addPost(mapPostDtoToPostData(postDto));
         }
-    }, [postDto, localPost, addPost, updatePost, postId]);
+    }, [postDto, addPost]);
 
     const post = useMemo(() => {
-        if (localPost) return localPost;
-        if (postDto) return mapPostDtoToPostData(postDto);
-        return null;
-    }, [localPost, postDto]);
+        if (postDto) {
+            const mapped = mapPostDtoToPostData(postDto);
+            return postOverride ? { ...mapped, ...postOverride } : mapped;
+        }
+        return localPost ?? null;
+    }, [postDto, postOverride, localPost]);
 
     const postPageTitle = useMemo(() => {
         if (!post) return null;
@@ -60,22 +48,25 @@ function PostDetail() {
             const clean = post.content.trim().replace(/\s+/g, ' ');
             return clean.length > 50 ? `${clean.slice(0, 50)}...` : clean;
         }
-        if (post.author) return `${t('post.postBy', { defaultValue: 'Bài viết của' })} ${post.author}`;
+        const authorName = typeof post.author === "string"
+            ? post.author
+            : (post.author?.name || post.author?.username);
+        if (authorName) return `${t('post.postBy', { defaultValue: 'Bài viết của' })} ${authorName}`;
         return t('post.post', { defaultValue: 'Bài viết' });
     }, [post, t]);
 
     useDocumentTitle(postPageTitle);
 
-    const handleGoBack = () => {
+    const handleGoBack = useCallback(() => {
         if (postId) {
             sessionStorage.setItem('returning_from_post_id', String(postId));
         }
-        if (window.history.length > 1) {
+        if (canGoBack) {
             router.history.back();
         } else {
             navigate({ to: '/' });
         }
-    };
+    }, [postId, canGoBack, router, navigate]);
 
     useEffect(() => {
         useFeedNavigationStore.getState().setFocusedPostId(postId);
@@ -94,47 +85,9 @@ function PostDetail() {
         priority: 5,
     });
 
-    const handleEditPost = async (id: string | number, data: Partial<PostData>) => {
-        updatePost(id, {
-            ...data,
-            ...(data.title !== undefined
-                ? { title: data.title || (data.content ? data.content.slice(0, 80) + (data.content.length > 80 ? "..." : "") : "") }
-                : {}),
-        });
-
-        // Trigger mutation if string ID
-        if (typeof id === "string") {
-            try {
-                await updatePostMutation.mutateAsync({
-                    id,
-                    data: {
-                        title: data.title,
-                        content: data.content,
-                        images: data.images,
-                        tags: data.tags,
-                        gameTag: data.gameTag,
-                        pinned: data.pinned,
-                        allowComments: data.allowComments,
-                        locked: data.allowComments === false,
-                    },
-                });
-            } catch {
-                // Local state is already updated
-            }
-        }
-    };
-
-    const handleDeletePost = async (id: string | number) => {
-        deletePost(id);
-        if (typeof id === "string") {
-            try {
-                await deletePostMutation.mutateAsync(id);
-            } catch {
-                // Local deletion completed
-            }
-        }
+    const handlePostDeleted = useCallback(() => {
         navigate({ to: '/' });
-    };
+    }, [navigate]);
 
     if (isQueryLoading && !post) {
         return (
@@ -146,9 +99,12 @@ function PostDetail() {
     }
 
     if (!post) {
+        const isForbidden = (postError as { status?: number } | null)?.status === 403;
         return (
-            <div className="flex flex-col items-center justify-center w-full min-h-[60vh] bg-bg text-text">
-                <p className="text-lg font-semibold mb-2">{t('post.notFound', { defaultValue: 'Không tìm thấy bài viết' })}</p>
+            <div className="flex flex-col items-center justify-center w-full min-h-[60vh] bg-bg text-text px-4 text-center">
+                <p className="text-lg font-semibold mb-2">
+                    {isForbidden ? t('post.privateDenied') : t('post.notFound', { defaultValue: 'Không tìm thấy bài viết' })}
+                </p>
                 <Link to="/" className="text-primary hover:underline text-sm font-medium">
                     {t('common.home', { defaultValue: 'Trang chủ' })}
                 </Link>
@@ -159,7 +115,6 @@ function PostDetail() {
     return (
         <main className="flex-1 min-w-0">
             <div className="w-full max-w-4xl mx-auto flex flex-col gap-4 pb-12 animate-fade-in">
-
                 <div className="w-full flex items-center gap-3 mb-1 px-1">
                     <button
                         type="button"
@@ -182,16 +137,13 @@ function PostDetail() {
                 <div className="w-full">
                     <Post
                         post={post}
-                        isOwner={post.author === currentAuthor}
                         isDetailView
-                        onEdit={handleEditPost}
-                        onDelete={handleDeletePost}
+                        onDelete={handlePostDeleted}
                     />
                 </div>
 
                 <CommentSection postId={postId} />
             </div>
         </main>
-    )
+    );
 }
-

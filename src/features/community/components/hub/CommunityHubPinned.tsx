@@ -1,5 +1,6 @@
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faThumbtack, faComment, faArrowUp } from "@fortawesome/free-solid-svg-icons";
+import { useTranslation } from "@/shared/hooks/useTranslate";
+import { AppIcon as FontAwesomeIcon } from "@/shared/components/ui/Icon";
+import { PushPin as faThumbtack, Chat as faComment, ArrowUp as faArrowUp } from "@phosphor-icons/react";
 import { formatCompactNumber } from "../../constants";
 
 export interface PinnedThreadItem {
@@ -17,23 +18,23 @@ export interface PinnedThreadItem {
 interface CommunityHubPinnedProps {
     pinnedThreads: PinnedThreadItem[];
     onThreadClick: (id: string) => void;
-    isVi: boolean;
 }
 
 export const CommunityHubPinned = ({
     pinnedThreads,
     onThreadClick,
-    isVi,
 }: CommunityHubPinnedProps) => {
+    const { t } = useTranslation();
+
     if (!pinnedThreads || pinnedThreads.length === 0) return null;
 
     return (
         <div className="w-full flex flex-col gap-2.5 select-none pt-1 pb-2">
-            {/* Reddit-style Header: "Bài viết đã ghim" / "Pinned Posts" */}
+            {/* Reddit-style Header */}
             <div className="flex items-center gap-2 px-1">
                 <FontAwesomeIcon icon={faThumbtack} className="text-xs text-primary rotate-45" />
                 <span className="text-xs font-bold text-text tracking-tight">
-                    {isVi ? "Bài viết đã ghim" : "Pinned Posts"}
+                    {t("hub.pinnedPostsTitle")}
                 </span>
             </div>
 
@@ -52,7 +53,7 @@ export const CommunityHubPinned = ({
                                 <div className="flex items-center justify-between gap-2 text-[10px] font-mono text-text-faint">
                                     <span className="flex items-center gap-1 font-bold text-primary bg-primary/10 px-1.5 py-0.5 rounded-full">
                                         <FontAwesomeIcon icon={faThumbtack} className="text-[8px] rotate-45" />
-                                        <span>{isVi ? "Ghim" : "Pinned"}</span>
+                                        <span>{t("hub.pinnedBadge")}</span>
                                     </span>
                                     <span className="truncate">{thread.authorHandle || thread.authorName}</span>
                                 </div>
@@ -63,19 +64,19 @@ export const CommunityHubPinned = ({
                                 </h3>
                             </div>
 
-                            {/* Engagement Stats footer (Reddit-style: X lượt bình chọn • Y bình luận) */}
+                            {/* Engagement Stats footer */}
                             <div className="flex items-center gap-2 text-[11px] font-mono text-text-muted pt-1 border-t border-border/30">
                                 <span className="flex items-center gap-1">
                                     <FontAwesomeIcon icon={faArrowUp} className="text-[10px] text-primary" />
                                     <span>
-                                        {formatCompactNumber(votes)} {isVi ? "lượt bình chọn" : "votes"}
+                                        {formatCompactNumber(votes)} {t("hub.votesCount")}
                                     </span>
                                 </span>
                                 <span>•</span>
                                 <span className="flex items-center gap-1">
                                     <FontAwesomeIcon icon={faComment} className="text-[10px] text-text-faint" />
                                     <span>
-                                        {formatCompactNumber(thread.repliesCount)} {isVi ? "bình luận" : "comments"}
+                                        {formatCompactNumber(thread.repliesCount)} {t("hub.commentsCount")}
                                     </span>
                                 </span>
                             </div>

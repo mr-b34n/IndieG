@@ -1,23 +1,18 @@
 import { useTranslation } from "@/shared/hooks/useTranslate";
 import { useState } from "react";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import {
-    faClock,
-    faUsers,
-    faCheck,
-} from "@fortawesome/free-solid-svg-icons";
+import { AppIcon as FontAwesomeIcon } from "@/shared/components/ui/Icon";
+import { Clock as faClock, Users as faUsers, Check as faCheck, CalendarBlank as faCalendar } from "@phosphor-icons/react";
 import type { UpcomingEventTimelineItem } from "./CommunityHubRightRail";
+import { parseEventDateBadge } from "../../utils/communityHelpers";
 
 interface CommunityHubEventsViewProps {
     communityName: string;
     events: UpcomingEventTimelineItem[];
-    isVi: boolean;
 }
 
 export const CommunityHubEventsView = ({
     communityName,
     events,
-    isVi,
 }: CommunityHubEventsViewProps) => {
     const { t } = useTranslation();
     const [attending, setAttending] = useState<Record<string, boolean>>({});
@@ -34,7 +29,7 @@ export const CommunityHubEventsView = ({
             <div className="flex items-center justify-between border-b border-divider-primary/60 pb-3">
                 <div>
                     <h2 className="font-extrabold text-sm text-text uppercase tracking-tight">
-                        {isVi ? `Sự Kiện & Giải Đấu ${communityName}` : `${communityName} Community Events`}
+                        {t("hub.eventsTitle", { name: communityName })}
                     </h2>
                     <p className="text-xs text-text-muted">
                         {t('hub.communityhubeventsview_14')}
@@ -42,22 +37,31 @@ export const CommunityHubEventsView = ({
                 </div>
             </div>
 
+            {events.length === 0 ? (
+                <div className="py-14 text-center text-xs text-text-muted font-mono bg-surface-inner/30 rounded-[6px] border border-dashed border-divider-primary/50 flex flex-col items-center justify-center gap-2">
+                    <FontAwesomeIcon icon={faCalendar} className="text-2xl text-text-faint mb-1" />
+                    <p className="font-semibold text-text">
+                        {t("hub.noEventsTitle", { defaultValue: "Chưa có sự kiện nào sắp tới" })}
+                    </p>
+                </div>
+            ) : (
             <div className="flex flex-col gap-3">
                 {events.map((ev) => {
                     const isJoined = attending[ev.id];
                     const count = ev.attendees + (isJoined ? 1 : 0);
+                    const badge = parseEventDateBadge(ev.dateMonth);
                     return (
                         <div
                             key={ev.id}
                             className="p-4 rounded-[4px] bg-surface/70 border border-divider-primary/60 hover:border-primary/50 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-4"
                         >
                             <div className="flex items-start gap-3.5 min-w-0">
-                                <div className="px-3 py-2 rounded-[4px] bg-surface-inner border border-divider-primary/60 text-center font-mono shrink-0">
+                                <div className="px-3 py-2 rounded-[4px] bg-surface-inner border border-divider-primary/60 text-center font-mono shrink-0 min-w-[48px]">
                                     <span className="text-xs font-black text-primary block leading-tight uppercase">
-                                        {ev.dateMonth.split(" ")[0]}
+                                        {badge.top}
                                     </span>
                                     <span className="text-sm font-black text-text block leading-tight">
-                                        {ev.dateMonth.split(" ")[1] || "20"}
+                                        {badge.bottom}
                                     </span>
                                 </div>
 
@@ -106,6 +110,7 @@ export const CommunityHubEventsView = ({
                     );
                 })}
             </div>
+            )}
         </div>
     );
 };

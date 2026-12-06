@@ -1,36 +1,26 @@
 import { useState, useRef, useEffect } from "react";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import {
-    faPlus,
-    faCheck,
-    faStar,
-    faBullhorn,
-    faGamepad,
-    faGlobe,
-    faBell,
-    faBellSlash,
-    faEllipsis,
-    faChevronDown,
-    faRightFromBracket,
-    faShareNodes,
-    faFlag,
-    faLink,
-} from "@fortawesome/free-solid-svg-icons";
-import { useNavigate } from "@tanstack/react-router";
 import { useTranslation } from "@/shared/hooks/useTranslate";
+import { AppIcon as FontAwesomeIcon } from "@/shared/components/ui/Icon";
+import { Plus as faPlus, Check as faCheck, Star as faStar, Megaphone as faBullhorn, GameController as faGamepad, Globe as faGlobe, Bell as faBell, BellSlash as faBellSlash, DotsThree as faEllipsis, CaretDown as faChevronDown, SignOut as faRightFromBracket, ShareNetwork as faShareNodes, Link as faLink, Lock as faLock, Clock as faClock } from "@phosphor-icons/react";
+import { useNavigate } from "@tanstack/react-router";
 import { formatCompactNumber } from "../../constants";
+import { useTimedToast } from "../../utils/communityHelpers";
+import { useCommunitiesStore } from "../../store/useCommunitiesStore";
 
 interface CommunityHubHeaderProps {
+    communityId?: string;
     name: string;
     description?: string;
     coverUrl: string;
-    iconUrl: string;
+    iconUrl?: string;
+    privacy?: "public" | "private" | "invite_only" | string;
     membersCount?: number;
     onlineCount?: number;
     isJoined: boolean;
+    isPending?: boolean;
+    isJoining?: boolean;
     onToggleJoin: () => void;
-    onStartDiscussion?: () => void;
-    isVi: boolean;
+    onCancelPending?: () => void;
     isLocked?: boolean;
     announcement?: string;
     featured?: boolean;
@@ -40,42 +30,81 @@ interface CommunityHubHeaderProps {
     gameName?: string;
 }
 
+function readCommunityPrefs(communityId?: string): { notif: "all" | "highlights" | "off"; favorite: boolean } {
+    if (!communityId || typeof window === "undefined") return { notif: "off", favorite: false };
+    try {
+        const raw = localStorage.getItem(`ludon_comm_prefs_${communityId}`);
+        if (!raw) return { notif: "off", favorite: false };
+        const parsed = JSON.parse(raw) as { notif?: "all" | "highlights" | "off"; favorite?: boolean };
+        return {
+            notif: parsed.notif || "off",
+            favorite: Boolean(parsed.favorite),
+        };
+    } catch {
+        return { notif: "off", favorite: false };
+    }
+}
+
 export const CommunityHubHeader = ({
+    communityId,
     name,
     description,
     coverUrl,
-    iconUrl,
+    privacy,
     membersCount = 0,
     onlineCount = 1,
     isJoined,
+    isPending = false,
+    isJoining = false,
     onToggleJoin,
-    onStartDiscussion,
-    isLocked,
+    onCancelPending,
+    isLocked = false,
     announcement,
     featured,
-    isVi,
     gameSlug,
     gameName,
 }: CommunityHubHeaderProps) => {
     const { t } = useTranslation();
     const navigate = useNavigate();
+    const storedPrivacy = useCommunitiesStore((s) =>
+        communityId ? s.getCommunityById(communityId)?.privacy : undefined
+    );
+    const normalizedPrivacy = (privacy || storedPrivacy || "public").toLowerCase();
+    const privacyBadge =
+        normalizedPrivacy === "private"
+            ? { icon: faLock, label: t("hub.privateBadge", { defaultValue: "Private" }) }
+            : normalizedPrivacy === "invite_only" || normalizedPrivacy === "invite-only"
+              ? { icon: faLock, label: t("hub.inviteOnlyBadge", { defaultValue: "Invite Only" }) }
+              : { icon: faGlobe, label: t("hub.publicBadge", { defaultValue: "Public" }) };
 
     // Menu States
     const [isJoinedMenuOpen, setIsJoinedMenuOpen] = useState(false);
     const [isMoreMenuOpen, setIsMoreMenuOpen] = useState(false);
-    const [notificationLevel, setNotificationLevel] = useState<"all" | "highlights" | "off">("off");
-    const [isFavorite, setIsFavorite] = useState(false);
-    const [toastMessage, setToastMessage] = useState<string | null>(null);
+    const [notificationLevel, setNotificationLevel] = useState<"all" | "highlights" | "off">(() => readCommunityPrefs(communityId).notif);
+    const [isFavorite, setIsFavorite] = useState(() => readCommunityPrefs(communityId).favorite);
+    const { message: toastMessage, showToast } = useTimedToast(2500);
 
     const joinedMenuRef = useRef<HTMLDivElement>(null);
     const moreMenuRef = useRef<HTMLDivElement>(null);
 
-    // Auto dismiss toast
-    useEffect(() => {
-        if (!toastMessage) return;
-        const timer = setTimeout(() => setToastMessage(null), 2500);
-        return () => clearTimeout(timer);
-    }, [toastMessage]);
+    const [prevCommunityId, setPrevCommunityId] = useState(communityId);
+    if (prevCommunityId !== communityId) {
+        const prefs = readCommunityPrefs(communityId);
+        setPrevCommunityId(communityId);
+        setNotificationLevel(prefs.notif);
+        setIsFavorite(prefs.favorite);
+        setIsJoinedMenuOpen(false);
+        setIsMoreMenuOpen(false);
+    }
+
+    const savePrefs = (next: { notif: "all" | "highlights" | "off"; favorite: boolean }) => {
+        if (!communityId || typeof window === "undefined") return;
+        try {
+            localStorage.setItem(`ludon_comm_prefs_${communityId}`, JSON.stringify(next));
+        } catch {
+            // Ignore storage errors
+        }
+    };
 
     // Click outside listeners
     useEffect(() => {
@@ -91,33 +120,35 @@ export const CommunityHubHeader = ({
         return () => document.removeEventListener("mousedown", handleClickOutside);
     }, []);
 
-    const handleCopyLink = () => {
-        if (typeof window !== "undefined") {
-            navigator.clipboard.writeText(window.location.href);
-            setToastMessage(isVi ? "Đã sao chép liên kết cộng đồng!" : "Community link copied to clipboard!");
-            setIsJoinedMenuOpen(false);
-            setIsMoreMenuOpen(false);
+    const handleCopyLink = async () => {
+        if (typeof window === "undefined") return;
+        try {
+            await navigator.clipboard.writeText(window.location.href);
+            showToast(t("hub.toastLinkCopied"));
+        } catch {
+            showToast(t("common.copyFailed", { defaultValue: "Không thể sao chép liên kết." }), true);
         }
+        setIsJoinedMenuOpen(false);
+        setIsMoreMenuOpen(false);
     };
 
     const handleToggleFavorite = () => {
-        setIsFavorite((prev) => !prev);
-        setToastMessage(
-            !isFavorite
-                ? isVi ? "Đã thêm vào mục yêu thích" : "Added to favorites"
-                : isVi ? "Đã xóa khỏi mục yêu thích" : "Removed from favorites"
-        );
+        const nextFav = !isFavorite;
+        setIsFavorite(nextFav);
+        savePrefs({ notif: notificationLevel, favorite: nextFav });
+        showToast(nextFav ? t("hub.toastFavoriteAdded") : t("hub.toastFavoriteRemoved"));
         setIsMoreMenuOpen(false);
     };
 
     const handleNotificationChange = (level: "all" | "highlights" | "off") => {
         setNotificationLevel(level);
-        setToastMessage(
+        savePrefs({ notif: level, favorite: isFavorite });
+        showToast(
             level === "all"
-                ? isVi ? "Bật thông báo tất cả bài đăng" : "All notifications enabled"
+                ? t("hub.toastNotifAll")
                 : level === "highlights"
-                ? isVi ? "Chỉ nhận thông báo bài viết nổi bật" : "Highlights only"
-                : isVi ? "Đã tắt thông báo" : "Notifications muted"
+                ? t("hub.toastNotifHighlights")
+                : t("hub.toastNotifMuted")
         );
         setIsJoinedMenuOpen(false);
     };
@@ -142,88 +173,123 @@ export const CommunityHubHeader = ({
                 </div>
             )}
 
-            {/* 1. ATMOSPHERIC COVER BANNER (Tumblr & Reddit Hybrid) */}
-            <div className="relative w-full h-44 sm:h-52 rounded-2xl overflow-hidden border border-border/60 bg-surface-inner shadow-sm group">
+            {/* 1. CINEMATIC COVER BANNER (Full-width Game Key-Art) */}
+            <div className="relative w-full h-48 sm:h-56 md:h-64 rounded-2xl overflow-hidden border border-border/60 bg-surface-inner shadow-sm group">
                 <img
                     src={coverUrl}
                     alt={name}
-                    className="w-full h-full object-cover brightness-[0.88] saturate-[1.1]"
+                    className="w-full h-full object-cover brightness-[0.9] saturate-[1.1]"
                 />
                 {/* Multi-layered cinematic gradients */}
-                <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-black/40 pointer-events-none" />
+                <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/35 pointer-events-none" />
 
-                {/* Tumblr-style Top Metadata Pills inside Banner */}
+                {/* Top Metadata Pills inside Banner */}
                 <div className="absolute top-3 left-3 sm:top-3.5 sm:left-4 z-10 flex items-center gap-2 flex-wrap">
-                    {/* Public status pill */}
+                    {/* Privacy status pill */}
                     <div className="px-2.5 py-1 rounded-full bg-black/60 backdrop-blur-md border border-white/15 text-white/95 text-[11px] font-semibold flex items-center gap-1.5 shadow-sm">
-                        <FontAwesomeIcon icon={faGlobe} className="text-[10px] text-white/80" />
-                        <span>{isVi ? "Công khai" : "Public"}</span>
+                        <FontAwesomeIcon icon={privacyBadge.icon} className="text-[10px] text-white/80" />
+                        <span>{privacyBadge.label}</span>
                     </div>
+
+                    {/* Official Game Hub Pill */}
+                    <div className="px-2.5 py-1 rounded-full bg-primary/20 backdrop-blur-md border border-primary/40 text-primary-light text-[11px] font-bold flex items-center gap-1.5 shadow-sm">
+                        <FontAwesomeIcon icon={faGamepad} className="text-[10px]" />
+                        <span>{t("community.officialHub")}</span>
+                    </div>
+
+                    {isLocked && (
+                        <div className="px-2.5 py-1 rounded-full bg-rose-600/80 backdrop-blur-md border border-rose-400/40 text-white text-[11px] font-bold flex items-center gap-1.5 shadow-sm">
+                            <FontAwesomeIcon icon={faLock} className="text-[10px]" />
+                            <span>{t("community.lockedBadge")}</span>
+                        </div>
+                    )}
                 </div>
 
-                {/* Optional linked Game Page badge in top-right */}
+                {/* Optional Top-Right Shortcut to Game */}
                 {gameSlug && (
                     <div className="absolute top-3 right-3 sm:top-3.5 sm:right-4 z-10">
                         <button
                             type="button"
                             onClick={() => navigate({ to: `/game/${gameSlug}` as string })}
-                            className="px-2.5 py-1 rounded-full bg-black/60 backdrop-blur-md hover:bg-black/80 border border-white/20 text-white text-[11px] font-semibold transition-colors cursor-pointer flex items-center gap-1.5 shadow-sm"
-                            title={isVi ? `Xem trang game ${gameName || ""}` : `View ${gameName || ""} game`}
+                            className="px-3 py-1 rounded-full bg-black/60 backdrop-blur-md hover:bg-black/80 border border-white/20 text-white text-[11px] font-semibold transition-colors cursor-pointer flex items-center gap-1.5 shadow-sm"
+                            title={t("hub.viewGameTooltip", { name: gameName || "" })}
                         >
                             <FontAwesomeIcon icon={faGamepad} className="text-[10px] text-primary" />
-                            <span className="truncate max-w-[140px]">{gameName || "Game"}</span>
+                            <span className="truncate max-w-[140px]">{gameName || t("hub.gameFallback")}</span>
                         </button>
                     </div>
                 )}
             </div>
 
-            {/* 2. COMMUNITY IDENTITY & REDDIT/FB ACTION BAR */}
-            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3.5 px-2 sm:px-3 pt-0">
-                {/* Left: Avatar overlapping banner + Name & Subtitle */}
-                <div className="flex items-start gap-3.5 sm:gap-4 min-w-0 flex-1">
-                    {/* Overlapping Avatar */}
-                    <div className="-mt-8 sm:-mt-10 relative shrink-0">
-                        <img
-                            src={iconUrl || coverUrl}
-                            alt={name}
-                            className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl object-cover bg-surface border-4 border-bg shadow-xl"
-                            onError={(e) => {
-                                if (coverUrl && e.currentTarget.src !== coverUrl) {
-                                    e.currentTarget.src = coverUrl;
-                                }
-                            }}
-                        />
+            {/* 2. COMMUNITY IDENTITY & ACTIONS (Avatar removed - Facebook/Steam Style) */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 px-1 sm:px-2 pt-1 pb-1">
+                {/* Left: Community Title, Badges & Meta Stats */}
+                <div className="flex flex-col min-w-0 flex-1">
+                    <div className="flex items-center gap-2.5 flex-wrap">
+                        <h1 className="text-xl sm:text-2xl md:text-3xl font-black tracking-tight text-text uppercase leading-tight truncate">
+                            {name}
+                        </h1>
+
+                        {featured && (
+                            <span className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-400 font-mono font-bold text-[9px] tracking-wider uppercase flex items-center gap-1 shrink-0">
+                                <FontAwesomeIcon icon={faStar} className="text-[8px]" />
+                                <span>{t("hub.featuredBadge")}</span>
+                            </span>
+                        )}
                     </div>
 
-                    {/* Community Title & Tagline */}
-                    <div className="flex flex-col min-w-0 flex-1 pt-0.5">
-                        <div className="flex items-center gap-2 flex-wrap">
-                            <h1 className="text-lg sm:text-xl font-black tracking-tight text-text uppercase leading-tight truncate">
-                                {name}
-                            </h1>
-
-                            {featured && (
-                                <span className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-400 font-mono font-bold text-[9px] tracking-wider uppercase flex items-center gap-1 shrink-0">
-                                    <FontAwesomeIcon icon={faStar} className="text-[8px]" />
-                                    <span>FEATURED</span>
+                    {/* Meta Stats: Members + Online count */}
+                    <div className="flex items-center gap-2 sm:gap-2.5 text-xs text-text-muted mt-1.5 flex-wrap font-medium">
+                        <span>{formatCompactNumber(membersCount)} {t("community.membersCount")}</span>
+                        <span className="text-border-strong">•</span>
+                        <span className="flex items-center gap-1.5 text-emerald-500 font-semibold">
+                            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                            {formatCompactNumber(onlineCount)} {t("hub.onlineStatus")}
+                        </span>
+                        {gameName && (
+                            <>
+                                <span className="text-border-strong hidden sm:inline">•</span>
+                                <span className="hidden sm:inline-flex items-center gap-1 text-text-faint">
+                                    <FontAwesomeIcon icon={faGamepad} className="text-[10px]" />
+                                    <span>{gameName}</span>
                                 </span>
-                            )}
-                        </div>
+                            </>
+                        )}
                     </div>
+
+                    {/* Optional Tagline / Description */}
+                    {description && (
+                        <p className="text-xs text-text-muted/90 mt-1 line-clamp-2 max-w-3xl leading-relaxed">
+                            {description}
+                        </p>
+                    )}
                 </div>
 
-                {/* Right: Actions Cluster (FB Joined Dropdown + Options) */}
-                <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 self-start sm:self-end flex-wrap pb-1">
-                    {/* Joined State with Facebook-style Dropdown Menu */}
+                {/* Right: Actions Cluster (Trang Game + Join/Joined + More options) */}
+                <div className="flex items-center gap-2 shrink-0 self-start sm:self-center flex-wrap">
+                    {/* Dual CTA: Direct Button to Game Page */}
+                    {gameSlug && (
+                        <button
+                            type="button"
+                            onClick={() => navigate({ to: `/game/${gameSlug}` as string })}
+                            className="h-9 px-3.5 rounded-full text-xs font-semibold bg-surface-inner hover:bg-surface-hover text-text border border-border/80 transition-all cursor-pointer flex items-center gap-1.5 shadow-xs"
+                            title={t("hub.goToGamePage", { game: gameName || "" })}
+                        >
+                            <FontAwesomeIcon icon={faGamepad} className="text-xs text-primary" />
+                            <span>{t("hub.gamePageBtn")}</span>
+                        </button>
+                    )}
+                    {/* Joined / Pending State with Facebook-style Dropdown Menu */}
                     <div className="relative" ref={joinedMenuRef}>
                         {isJoined ? (
                             <button
                                 type="button"
+                                disabled={isJoining}
                                 onClick={() => setIsJoinedMenuOpen((prev) => !prev)}
-                                className="h-9 px-3.5 rounded-full text-xs font-semibold bg-surface-inner hover:bg-surface-hover text-text border border-border/80 transition-all cursor-pointer flex items-center gap-1.5 shadow-xs"
+                                className="h-9 px-3.5 rounded-full text-xs font-semibold bg-surface-inner hover:bg-surface-hover disabled:opacity-60 text-text border border-border/80 transition-all cursor-pointer flex items-center gap-1.5 shadow-xs"
                             >
                                 <FontAwesomeIcon icon={faCheck} className="text-xs text-emerald-400" />
-                                <span>{isVi ? "Đã tham gia" : "Joined"}</span>
+                                <span>{t("hub.communityhubheader_25")}</span>
                                 <FontAwesomeIcon
                                     icon={faChevronDown}
                                     className={`text-[9px] text-text-muted transition-transform duration-200 ${
@@ -231,14 +297,30 @@ export const CommunityHubHeader = ({
                                     }`}
                                 />
                             </button>
+                        ) : isPending ? (
+                            <button
+                                type="button"
+                                disabled={isJoining}
+                                onClick={() => {
+                                    if (onCancelPending && window.confirm(t("hub.confirmCancelPending", { defaultValue: "Hủy yêu cầu tham gia cộng đồng này?" }))) {
+                                        onCancelPending();
+                                    }
+                                }}
+                                className="h-9 px-3.5 rounded-full text-xs font-semibold bg-amber-500/15 hover:bg-amber-500/25 disabled:opacity-60 text-amber-300 border border-amber-500/40 transition-all cursor-pointer flex items-center gap-1.5 shadow-xs"
+                                title={t("hub.cancelPendingTooltip", { defaultValue: "Nhấn để hủy yêu cầu tham gia" })}
+                            >
+                                <FontAwesomeIcon icon={faClock} className="text-xs" />
+                                <span>{t("hub.pendingApprovalBadge", { defaultValue: "Đang chờ duyệt" })}</span>
+                            </button>
                         ) : (
                             <button
                                 type="button"
+                                disabled={isJoining}
                                 onClick={onToggleJoin}
-                                className="h-9 px-4 rounded-full text-xs font-bold bg-primary hover:bg-primary/90 text-white border border-primary shadow-xs transition-colors cursor-pointer flex items-center gap-1.5"
+                                className="h-9 px-4 rounded-full text-xs font-bold bg-primary hover:bg-primary/90 disabled:opacity-60 text-white border border-primary shadow-xs transition-colors cursor-pointer flex items-center gap-1.5"
                             >
                                 <FontAwesomeIcon icon={faPlus} className="text-xs" />
-                                <span>{isVi ? "Tham gia" : "Join"}</span>
+                                <span>{t("hub.communityhubheader_26")}</span>
                             </button>
                         )}
 
@@ -246,7 +328,7 @@ export const CommunityHubHeader = ({
                         {isJoined && isJoinedMenuOpen && (
                             <div className="absolute right-0 top-full mt-2 w-56 rounded-2xl bg-surface border border-border/80 shadow-2xl py-1.5 z-50 animate-dropdown text-xs font-medium">
                                 <div className="px-3.5 py-1.5 text-[10px] font-mono uppercase tracking-wider text-text-faint border-b border-border/40">
-                                    {isVi ? "Tùy chọn thành viên" : "Membership Options"}
+                                    {t("hub.membershipOptions")}
                                 </div>
 
                                 {/* Manage Notifications */}
@@ -261,10 +343,10 @@ export const CommunityHubHeader = ({
                                                 icon={notificationLevel === "off" ? faBellSlash : faBell}
                                                 className="text-text-muted text-xs w-4"
                                             />
-                                            <span>{isVi ? "Thông báo cộng đồng" : "Community notifications"}</span>
+                                            <span>{t("hub.communityNotifications")}</span>
                                         </div>
                                         <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-surface-inner text-text-faint">
-                                            {notificationLevel === "off" ? (isVi ? "Đang tắt" : "Muted") : (isVi ? "Đang bật" : "Active")}
+                                            {notificationLevel === "off" ? t("hub.notifMuted") : t("hub.notifActive")}
                                         </span>
                                     </button>
 
@@ -275,7 +357,7 @@ export const CommunityHubHeader = ({
                                         className="w-full px-3 py-2 rounded-lg text-left hover:bg-surface-hover text-text flex items-center gap-2.5 transition-colors cursor-pointer"
                                     >
                                         <FontAwesomeIcon icon={faShareNodes} className="text-text-muted text-xs w-4" />
-                                        <span>{isVi ? "Chia sẻ cộng đồng" : "Share community"}</span>
+                                        <span>{t("hub.shareCommunity")}</span>
                                     </button>
                                 </div>
 
@@ -287,12 +369,14 @@ export const CommunityHubHeader = ({
                                         type="button"
                                         onClick={() => {
                                             setIsJoinedMenuOpen(false);
-                                            onToggleJoin();
+                                            if (window.confirm(t("hub.confirmLeaveGroup", { defaultValue: `Bạn có chắc muốn rời khỏi cộng đồng ${name}?`, name }))) {
+                                                onToggleJoin();
+                                            }
                                         }}
                                         className="w-full px-3 py-2 rounded-lg text-left text-rose-500 hover:text-rose-400 hover:bg-rose-500/10 flex items-center gap-2.5 font-semibold transition-colors cursor-pointer"
                                     >
                                         <FontAwesomeIcon icon={faRightFromBracket} className="text-xs w-4" />
-                                        <span>{isVi ? "Rời khỏi nhóm" : "Leave group"}</span>
+                                        <span>{t("hub.leaveGroup")}</span>
                                     </button>
                                 </div>
                             </div>
@@ -305,7 +389,7 @@ export const CommunityHubHeader = ({
                             type="button"
                             onClick={() => setIsMoreMenuOpen((prev) => !prev)}
                             className="w-9 h-9 rounded-full bg-surface-inner hover:bg-surface-hover border border-border/80 flex items-center justify-center text-text-muted hover:text-text transition-colors cursor-pointer shadow-xs"
-                            title={isVi ? "Tùy chọn khác" : "More options"}
+                            title={t("hub.moreOptions")}
                         >
                             <FontAwesomeIcon icon={faEllipsis} className="text-xs" />
                         </button>
@@ -323,8 +407,8 @@ export const CommunityHubHeader = ({
                                     />
                                     <span>
                                         {isFavorite
-                                            ? (isVi ? "Xóa khỏi mục yêu thích" : "Remove from favorites")
-                                            : (isVi ? "Thêm vào mục yêu thích" : "Add to favorites")}
+                                            ? t("hub.removeFromFavorites")
+                                            : t("hub.addToFavorites")}
                                     </span>
                                 </button>
 
@@ -334,7 +418,7 @@ export const CommunityHubHeader = ({
                                     className="w-full px-3.5 py-2 text-left hover:bg-surface-hover text-text flex items-center gap-2.5 transition-colors cursor-pointer"
                                 >
                                     <FontAwesomeIcon icon={faLink} className="text-text-muted text-xs w-4" />
-                                    <span>{isVi ? "Sao chép liên kết" : "Copy link"}</span>
+                                    <span>{t("hub.copyLink")}</span>
                                 </button>
 
                                 {gameSlug && (
@@ -347,23 +431,9 @@ export const CommunityHubHeader = ({
                                         className="w-full px-3.5 py-2 text-left hover:bg-surface-hover text-text flex items-center gap-2.5 transition-colors cursor-pointer"
                                     >
                                         <FontAwesomeIcon icon={faGamepad} className="text-text-muted text-xs w-4" />
-                                        <span>{isVi ? "Xem trang game" : "View game page"}</span>
+                                        <span>{t("hub.viewGamePage")}</span>
                                     </button>
                                 )}
-
-                                <div className="border-t border-border/40 my-1" />
-
-                                <button
-                                    type="button"
-                                    onClick={() => {
-                                        setIsMoreMenuOpen(false);
-                                        setToastMessage(isVi ? "Cảm ơn bạn đã gửi báo cáo" : "Report submitted");
-                                    }}
-                                    className="w-full px-3.5 py-2 text-left text-text-faint hover:text-rose-400 hover:bg-rose-500/10 flex items-center gap-2.5 transition-colors cursor-pointer"
-                                >
-                                    <FontAwesomeIcon icon={faFlag} className="text-xs w-4" />
-                                    <span>{isVi ? "Báo cáo cộng đồng" : "Report community"}</span>
-                                </button>
                             </div>
                         )}
                     </div>

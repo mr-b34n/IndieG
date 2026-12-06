@@ -1,22 +1,8 @@
 import { useTranslation } from "@/shared/hooks/useTranslate";
 import { useState, useMemo, useRef, useEffect } from "react";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import {
-    faSearch,
-    faEllipsisVertical,
-    faUserCheck,
-    faVolumeXmark,
-    faVolumeHigh,
-    faBan,
-    faUnlock,
-    faCrown,
-    faShieldHalved,
-    faUser,
-    faTriangleExclamation,
-    faCircleCheck,
-    faXmark,
-    faSpinner,
-} from "@fortawesome/free-solid-svg-icons";
+import { AppIcon as FontAwesomeIcon } from "@/shared/components/ui/Icon";
+import { UserAvatar } from "@/shared/components/ui/UserAvatar";
+import { MagnifyingGlass as faSearch, DotsThreeVertical as faEllipsisVertical, UserCheck as faUserCheck, SpeakerSlash as faVolumeXmark, SpeakerHigh as faVolumeHigh, Prohibit as faBan, LockOpen as faUnlock, Crown as faCrown, Shield as faShieldHalved, User as faUser, Warning as faTriangleExclamation, CheckCircle as faCircleCheck, X as faXmark, CircleNotch as faSpinner } from "@phosphor-icons/react";
 import {
     useCommunityMembersQuery,
     usePendingMembersQuery,
@@ -29,6 +15,7 @@ import {
 } from "@/shared/api/useQueries";
 import { extractMemberList } from "@/shared/api";
 import type { CommunityMemberDto } from "@/shared/api/types";
+import { useTimedToast } from "../../utils/communityHelpers";
 
 export interface ManagedMemberItem {
     id: string;
@@ -45,7 +32,6 @@ export interface ManagedMemberItem {
 interface CommunityManageMembersProps {
     communityId?: string;
     communityName: string;
-    isVi: boolean;
     userRole?: "owner" | "admin" | "moderator" | "member";
     onViewProfile?: (userId: string) => void;
 }
@@ -53,27 +39,22 @@ interface CommunityManageMembersProps {
 export const CommunityManageMembers = ({
     communityId,
     communityName,
-    isVi,
     userRole = "owner",
     onViewProfile,
 }: CommunityManageMembersProps) => {
-    const { t } = useTranslation();
+    const { t, language } = useTranslation();
+    const dateLocale = language === "vi" ? "vi-VN" : "en-US";
     const isOwner = userRole === "owner" || userRole === "admin";
     const isModerator = userRole === "moderator";
 
     const [searchQuery, setSearchQuery] = useState("");
     const [filter, setFilter] = useState<"all" | "members" | "moderators" | "banned" | "muted" | "pending">("all");
     const [activeMenuMemberId, setActiveMenuMemberId] = useState<string | null>(null);
-    const [toastMessage, setToastMessage] = useState<string | null>(null);
+    const { message: toastMessage, isError: toastIsError, showToast, clearToast } = useTimedToast(3500);
     const [ownerProtectedNotice, setOwnerProtectedNotice] = useState(false);
     const [localOverrides, setLocalOverrides] = useState<Record<string, Partial<ManagedMemberItem>>>({});
 
     const menuRef = useRef<HTMLDivElement>(null);
-
-    const showToast = (msg: string) => {
-        setToastMessage(msg);
-        setTimeout(() => setToastMessage(null), 3500);
-    };
 
     // Close menu on click outside
     useEffect(() => {
@@ -143,12 +124,12 @@ export const CommunityManageMembers = ({
             const uid = m.userId || String(idx);
             const profile = profilesMap.get(uid);
 
-            const username = m.user?.name || m.user?.displayName || m.user?.username || profile?.name || `Thành viên (${uid.slice(0, 6)})`;
+            const username = m.user?.name || m.user?.displayName || m.user?.username || profile?.name || t("hub.memberWithId", { id: uid.slice(0, 6) });
             const handle = m.user?.username ? `@${m.user.username}` : m.user?.name ? `@${m.user.name}` : profile?.username ? `@${profile.username}` : `@member_${uid.slice(0, 6)}`;
-            const avatar = m.user?.avatarUrl || m.user?.avatar || profile?.avatar || `https://api.dicebear.com/7.x/identicon/svg?seed=${encodeURIComponent(m.user?.username || m.user?.name || uid)}`;
-            const joinedDate = m.joinedAt ? new Date(m.joinedAt).toLocaleDateString("vi-VN") : (t('hub.communitymanagemembers_43'));
+            const avatar = m.user?.avatarUrl || m.user?.avatar || profile?.avatar || "";
+            const joinedDate = m.joinedAt ? new Date(m.joinedAt).toLocaleDateString(dateLocale) : "—";
             const activitySummary = m.mutedUntil
-                ? (isVi ? `Bị tắt tiếng đến ${new Date(m.mutedUntil).toLocaleTimeString()}` : `Muted until ${new Date(m.mutedUntil).toLocaleTimeString()}`)
+                ? t("hub.mutedUntil", { time: new Date(m.mutedUntil).toLocaleTimeString(dateLocale) })
                 : status === "Banned"
                 ? (t('hub.communitymanagemembers_44'))
                 : status === "Pending"
@@ -167,7 +148,7 @@ export const CommunityManageMembers = ({
                 isOnline: false,
             };
         });
-    }, [membersQueryData, pendingMembersData, profilesMap, isVi]);
+    }, [membersQueryData, pendingMembersData, profilesMap, dateLocale, t]);
 
     // Merge API members with local optimistic updates
     const members = useMemo(() => {
@@ -179,13 +160,27 @@ export const CommunityManageMembers = ({
         });
     }, [apiMembers, localOverrides]);
 
+    const rollbackOverride = (id: string, prevOverride?: Partial<ManagedMemberItem>) => {
+        setLocalOverrides((prev) => {
+            const next = { ...prev };
+            if (prevOverride) {
+                next[id] = prevOverride;
+            } else {
+                delete next[id];
+            }
+            return next;
+        });
+    };
+
     // Action Handlers
     const handleToggleMute = async (id: string, currentStatus: string, name: string) => {
         const isMuted = currentStatus === "Muted";
         const newStatus = isMuted ? "Active" : "Muted";
+        const prevOverride = localOverrides[id];
         setLocalOverrides((prev) => ({
             ...prev,
             [id]: {
+                ...prev[id],
                 status: newStatus,
                 activitySummary: newStatus === "Muted" ? (t('hub.communitymanagemembers_47')) : (t('hub.communitymanagemembers_48')),
             },
@@ -207,22 +202,26 @@ export const CommunityManageMembers = ({
                     });
                 }
             } catch {
-                // query will re-sync
+                rollbackOverride(id, prevOverride);
+                showToast(t("common.actionFailed", { defaultValue: "Thao tác thất bại. Vui lòng kiểm tra quyền hạn hoặc thử lại." }), true);
+                return;
             }
         }
         showToast(
             isMuted
-                ? (isVi ? `Đã bỏ tắt tiếng ${name}.` : `Unmuted ${name}.`)
-                : (isVi ? `Đã tắt tiếng ${name} trong 24 giờ.` : `Muted ${name} for 24 hours.`)
+                ? t("hub.toastUnmutedMember", { name })
+                : t("hub.toastMutedMember", { name })
         );
     };
 
     const handleToggleBan = async (id: string, currentStatus: string, name: string) => {
         const isBanned = currentStatus === "Banned";
         const newStatus = isBanned ? "Active" : "Banned";
+        const prevOverride = localOverrides[id];
         setLocalOverrides((prev) => ({
             ...prev,
             [id]: {
+                ...prev[id],
                 status: newStatus,
                 activitySummary: newStatus === "Banned" ? (t('hub.communitymanagemembers_49')) : (t('hub.communitymanagemembers_50')),
             },
@@ -244,51 +243,59 @@ export const CommunityManageMembers = ({
                     });
                 }
             } catch {
-                // query will re-sync
+                rollbackOverride(id, prevOverride);
+                showToast(t("common.actionFailed", { defaultValue: "Thao tác thất bại. Vui lòng kiểm tra quyền hạn hoặc thử lại." }), true);
+                return;
             }
         }
         showToast(
             isBanned
-                ? (isVi ? `Đã gỡ cấm ${name} khỏi cộng đồng.` : `Unbanned ${name}.`)
-                : (isVi ? `Đã cấm ${name} khỏi cộng đồng này.` : `Banned ${name} from this community.`)
+                ? t("hub.toastUnbannedMember", { name })
+                : t("hub.toastBannedMember", { name })
         );
     };
 
     const handlePromoteToModerator = async (id: string, name: string) => {
         if (!isOwner) return;
+        const prevOverride = localOverrides[id];
         setLocalOverrides((prev) => ({
             ...prev,
-            [id]: { role: "Moderator" as const },
+            [id]: { ...prev[id], role: "Moderator" as const },
         }));
         setActiveMenuMemberId(null);
         if (communityId) {
             try {
                 await roleMutation.mutateAsync({ communityId, memberId: id, role: "moderator" });
             } catch {
-                // query will re-sync
+                rollbackOverride(id, prevOverride);
+                showToast(t("hub.toastPromoteModFailed", { defaultValue: "Không thể thăng cấp thành viên này." }), true);
+                return;
             }
         }
-        showToast(isVi ? `Đã thăng cấp ${name} làm Điều hành viên!` : `Promoted ${name} to Moderator.`);
+        showToast(t("hub.toastPromotedMod", { name }));
     };
 
     const handleRemoveModerator = async (id: string, name: string) => {
         if (!isOwner) return;
-        if (!window.confirm(isVi ? `Hạ cấp ${name} xuống thành viên thông thường?` : `Remove ${name} from Moderator role?`)) {
+        if (!window.confirm(t("hub.confirmRemoveMod", { name }))) {
             return;
         }
+        const prevOverride = localOverrides[id];
         setLocalOverrides((prev) => ({
             ...prev,
-            [id]: { role: "Member" as const },
+            [id]: { ...prev[id], role: "Member" as const },
         }));
         setActiveMenuMemberId(null);
         if (communityId) {
             try {
                 await roleMutation.mutateAsync({ communityId, memberId: id, role: "member" });
             } catch {
-                // query will re-sync
+                rollbackOverride(id, prevOverride);
+                showToast(t("hub.toastDemoteModFailed", { defaultValue: `Không thể gỡ quyền điều hành của ${name}.`, name }), true);
+                return;
             }
         }
-        showToast(isVi ? `Đã chuyển ${name} về Thành viên.` : `Demoted ${name} to Member.`);
+        showToast(t("hub.toastDemotedMember", { name }));
     };
 
     // Filter and Search
@@ -340,14 +347,20 @@ export const CommunityManageMembers = ({
         <div className="w-full flex flex-col gap-5 animate-fade-in text-text select-none">
             {/* Toast Feedback */}
             {toastMessage && (
-                <div className="p-3 bg-primary/10 border border-primary/40 rounded-[6px] text-xs font-semibold text-primary flex items-center justify-between shadow-sm">
+                <div
+                    className={`p-3 border rounded-[6px] text-xs font-semibold flex items-center justify-between shadow-sm ${
+                        toastIsError
+                            ? "bg-rose-500/10 border-rose-500/40 text-rose-400"
+                            : "bg-primary/10 border-primary/40 text-primary"
+                    }`}
+                >
                     <div className="flex items-center gap-2">
-                        <FontAwesomeIcon icon={faCircleCheck} className="text-sm" />
+                        <FontAwesomeIcon icon={toastIsError ? faTriangleExclamation : faCircleCheck} className="text-sm" />
                         <span>{toastMessage}</span>
                     </div>
                     <button
                         type="button"
-                        onClick={() => setToastMessage(null)}
+                        onClick={clearToast}
                         className="text-text-muted hover:text-text cursor-pointer"
                     >
                         <FontAwesomeIcon icon={faXmark} />
@@ -383,12 +396,10 @@ export const CommunityManageMembers = ({
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-divider-primary/40">
                 <div>
                     <h2 className="text-base sm:text-lg font-mono font-bold tracking-wider text-text uppercase">
-                        MEMBERS
+                        {t("hub.manageMembersTitle")}
                     </h2>
                     <p className="text-xs text-text-muted mt-0.5">
-                        {isVi
-                            ? `Quản lý thành viên, điều hành viên và danh sách hạn chế trong ${communityName}.`
-                            : `Manage members, moderators, and restriction lists for ${communityName}.`}
+                        {t("hub.manageMembersDesc", { name: communityName })}
                     </p>
                 </div>
 
@@ -403,8 +414,18 @@ export const CommunityManageMembers = ({
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
                         placeholder={t('hub.communitymanagemembers_55')}
-                        className="w-full h-8 pl-8 pr-3 bg-surface-inner border border-divider-primary rounded-[4px] text-xs text-text placeholder:text-text-faint focus:outline-none focus:border-primary transition-colors"
+                        className="w-full h-8 pl-8 pr-7 bg-surface-inner border border-divider-primary rounded-[4px] text-xs text-text placeholder:text-text-faint focus:outline-none focus:border-primary transition-colors"
                     />
+                    {searchQuery && (
+                        <button
+                            type="button"
+                            onClick={() => setSearchQuery("")}
+                            aria-label={t("hub.clearSearch")}
+                            className="absolute right-2 top-1/2 -translate-y-1/2 text-text-faint hover:text-text cursor-pointer"
+                        >
+                            <FontAwesomeIcon icon={faXmark} className="text-xs" />
+                        </button>
+                    )}
                 </div>
             </div>
 
@@ -494,7 +515,7 @@ export const CommunityManageMembers = ({
             </div>
 
             {/* MEMBER TABLE / LIST (Restrained, almost borderless, strong information hierarchy) */}
-            <div className="w-full overflow-x-auto">
+            <div className={`w-full overflow-x-auto ${activeMenuMemberId ? "pb-36" : ""}`}>
                 <table className="w-full text-left text-xs border-collapse">
                     <thead>
                         <tr className="border-b border-divider-primary/50 text-[10px] font-mono text-text-faint uppercase">
@@ -512,17 +533,18 @@ export const CommunityManageMembers = ({
 
                             return (
                                 <tr
-                                    key={`${member.id || member.userId}-${idx}`}
+                                    key={`${member.id}-${idx}`}
                                     className="hover:bg-surface-hover/40 transition-colors group"
                                 >
                                     {/* Avatar & Username */}
                                     <td className="py-3 pl-2 pr-4 min-w-[180px]">
                                         <div className="flex items-center gap-2.5">
                                             <div className="relative shrink-0">
-                                                <img
+                                                <UserAvatar
                                                     src={member.avatar}
-                                                    alt={member.username}
-                                                    className="w-8 h-8 rounded-[4px] object-cover bg-surface"
+                                                    name={member.username || member.handle}
+                                                    className="w-8 h-8"
+                                                    textClassName="text-xs"
                                                 />
                                                 {member.isOnline && (
                                                     <span className="absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-surface" />
@@ -550,7 +572,13 @@ export const CommunityManageMembers = ({
                                         }`}>
                                             {member.role === "Owner" && <FontAwesomeIcon icon={faCrown} className="text-[8px]" />}
                                             {member.role === "Moderator" && <FontAwesomeIcon icon={faShieldHalved} className="text-[8px]" />}
-                                            <span>{member.role}</span>
+                                            <span>
+                                                {member.role === "Owner"
+                                                    ? t("hub.roleOwner")
+                                                    : member.role === "Moderator"
+                                                    ? t("hub.communitymanagemoderation_122")
+                                                    : t("hub.communitymanagemembers_43")}
+                                            </span>
                                         </span>
                                     </td>
 
@@ -574,7 +602,15 @@ export const CommunityManageMembers = ({
                                                     ? "bg-rose-500"
                                                     : "bg-text-faint"
                                             }`} />
-                                            <span>{member.status}</span>
+                                            <span>
+                                                {member.status === "Active"
+                                                    ? t("hub.statusActive")
+                                                    : member.status === "Muted"
+                                                    ? t("hub.communitymanagemembers_59")
+                                                    : member.status === "Banned"
+                                                    ? t("hub.communitymanagemembers_60")
+                                                    : t("hub.communitymanagemembers_61")}
+                                            </span>
                                         </span>
                                     </td>
 

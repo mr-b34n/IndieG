@@ -1,6 +1,8 @@
-import React, { useMemo } from "react";
+import React, { useEffect, useMemo } from "react";
+import { useTranslation } from "@/shared/hooks/useTranslate";
 import type { BioDocument } from "./types";
 import { parseBio, isBioEmpty, getBioFontClass, getBioColorClass } from "./utils";
+import { loadBioFontsForDocument } from "./fonts";
 
 interface BioRendererProps {
     bio?: string | BioDocument | null;
@@ -10,9 +12,11 @@ interface BioRendererProps {
 
 export const BioRenderer: React.FC<BioRendererProps> = ({
     bio,
-    emptyPlaceholder = "Chưa có tiểu sử.",
+    emptyPlaceholder,
     className = "",
 }) => {
+    const { t } = useTranslation();
+    const resolvedPlaceholder = emptyPlaceholder ?? t("profile.bio.emptyPlaceholder");
     const document: BioDocument = useMemo(() => {
         if (bio && typeof bio === "object" && "version" in bio) {
             return bio;
@@ -20,10 +24,14 @@ export const BioRenderer: React.FC<BioRendererProps> = ({
         return parseBio(typeof bio === "string" ? bio : undefined);
     }, [bio]);
 
+    useEffect(() => {
+        loadBioFontsForDocument(document);
+    }, [document]);
+
     if (isBioEmpty(document)) {
         return (
             <div className={`py-1 text-center ${className}`}>
-                <p className="text-xs text-[#666A71] italic">{emptyPlaceholder}</p>
+                <p className="text-xs text-text-faint italic">{resolvedPlaceholder}</p>
             </div>
         );
     }

@@ -3,12 +3,45 @@ import { type AuthState, type AuthUser } from "../types";
 import { authApi, profilesApi, usersApi } from "@/shared/api";
 import { performTokenRefresh, isTokenExpired, getTokenExp } from "@/shared/api/client";
 import { queryClient } from "@/shared/lib/queryClient";
-import { useThemeStore } from "@/shared/store/useThemeStore";
+import { QUERY_KEYS } from "@/shared/api/useQueries";
+import { ENABLE_LANGUAGE_SWITCH, useThemeStore } from "@/shared/store/useThemeStore";
+import { translate } from "@/shared/hooks/useTranslate";
+
+const LEGACY_VERIFY_ACTION_KEY_MAP: Record<string, string> = {
+    "đăng bài viết mới": "auth.actions.createNewPost",
+    "đăng bài viết": "auth.actions.createPost",
+    "tạo bài viết": "auth.actions.createPost",
+    "tham gia cộng đồng": "auth.actions.joinCommunity",
+    "tạo cộng đồng": "auth.actions.createCommunity",
+    "gửi tin nhắn chat": "auth.actions.sendChatMessages",
+    "tạo thảo luận mới": "auth.actions.createNewThread",
+    "bình luận": "auth.actions.leaveComment",
+    "gửi bình luận": "auth.actions.leaveComment",
+    "thực hiện hành động này": "auth.actions.performAction",
+    "lưu bài viết": "auth.actions.bookmarkPost",
+    "upvote bình luận": "auth.actions.upvoteComment",
+    "downvote bình luận": "auth.actions.downvoteComment",
+    "trả lời bình luận": "auth.actions.replyComment",
+    "chỉnh sửa bình luận": "auth.actions.editComment",
+    "xóa bình luận": "auth.actions.deleteComment",
+    "ghim bình luận": "auth.actions.pinComment",
+    "xóa bài viết": "auth.actions.deletePost",
+    "chỉnh sửa bài viết": "auth.actions.editPost",
+    "cài đặt bình luận": "auth.actions.updateCommentSettings",
+    "cài đặt cảnh báo spoiler": "auth.actions.updateSpoilerSettings",
+    "cài đặt cảnh báo 18+ (NSFW)": "auth.actions.updateNsfwSettings",
+    "ghim bài viết": "auth.actions.pinPost",
+    "upvote bài viết": "auth.actions.upvotePost",
+    "downvote bài viết": "auth.actions.downvotePost",
+    "gửi báo cáo vi phạm": "auth.actions.submitReport",
+};
 
 export * from "../types";
 
-const ACCESS_TOKEN_KEY = "indieg_access_token";
-const REFRESH_TOKEN_KEY = "indieg_refresh_token";
+const ACCESS_TOKEN_KEY = "ludon_access_token";
+const REFRESH_TOKEN_KEY = "ludon_refresh_token";
+const LEGACY_ACCESS_TOKEN_KEY = "indieg_access_token";
+const LEGACY_REFRESH_TOKEN_KEY = "indieg_refresh_token";
 
 let hasSetupAuthListeners = false;
 let initAuthPromise: Promise<void> | null = null;
@@ -74,10 +107,20 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         if (!currentUser) return;
         const hasChange = Object.entries(partial).some(([key, val]) => {
             if (val === undefined) return false;
-            return (currentUser as Record<string, unknown>)[key] !== val;
+            return (currentUser as unknown as Record<string, unknown>)[key] !== val;
         });
         if (hasChange) {
             set({ user: { ...currentUser, ...partial } });
+            queryClient.setQueryData(QUERY_KEYS.myProfile, (prev: unknown) => {
+                if (!prev || typeof prev !== "object") return prev;
+                return {
+                    ...prev,
+                    ...(partial.name ? { name: partial.name } : {}),
+                    ...(partial.username ? { username: partial.username } : {}),
+                    ...(partial.avatarUrl || partial.avatar_url ? { avatarUrl: partial.avatarUrl || partial.avatar_url } : {}),
+                    ...(partial.isVerified !== undefined ? { isVerified: partial.isVerified, isEmailVerified: partial.isVerified } : {}),
+                };
+            });
         }
     },
 
@@ -94,7 +137,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
         if (!hasSetupAuthListeners) {
             hasSetupAuthListeners = true;
-            window.addEventListener("indieg:token-refreshed", (e: Event) => {
+            const handleTokenRefreshed = (e: Event) => {
                 const customEv = e as CustomEvent<{ accessToken: string; refreshToken?: string }>;
                 if (customEv.detail?.accessToken) {
                     set({
@@ -103,8 +146,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
                     });
                     scheduleTokenRefresh(customEv.detail.accessToken);
                 }
-            });
-            window.addEventListener("indieg:session-expired", () => {
+            };
+            window.addEventListener("ludon:token-refreshed", handleTokenRefreshed);
+            window.addEventListener("indieg:token-refreshed", handleTokenRefreshed);
+
+            const handleSessionExpired = () => {
                 clearTokenRefreshTimer();
                 try {
                     queryClient.clear();
@@ -112,8 +158,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
                     // Ignore
                 }
                 set({ user: null, accessToken: null, refreshToken: null, customAvatar: null, loading: false });
+                window.dispatchEvent(new CustomEvent("ludon:auth-cleared"));
                 window.dispatchEvent(new CustomEvent("indieg:auth-cleared"));
-            });
+            };
+            window.addEventListener("ludon:session-expired", handleSessionExpired);
+            window.addEventListener("indieg:session-expired", handleSessionExpired);
 
             // Automatically check and refresh token when user switches back to this browser tab
             document.addEventListener("visibilitychange", () => {
@@ -128,13 +177,25 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
         initAuthPromise = (async () => {
             try {
-                const savedToken = localStorage.getItem(ACCESS_TOKEN_KEY) || localStorage.getItem("access_token");
-                const savedRefreshToken =
-                    localStorage.getItem(REFRESH_TOKEN_KEY) || localStorage.getItem("refresh_token");
+                let savedToken = localStorage.getItem(ACCESS_TOKEN_KEY);
+                if (!savedToken) {
+                    savedToken = localStorage.getItem(LEGACY_ACCESS_TOKEN_KEY) || localStorage.getItem("access_token");
+                    if (savedToken) {
+                        localStorage.setItem(ACCESS_TOKEN_KEY, savedToken);
+                    }
+                }
+                let savedRefreshToken = localStorage.getItem(REFRESH_TOKEN_KEY);
+                if (!savedRefreshToken) {
+                    savedRefreshToken = localStorage.getItem(LEGACY_REFRESH_TOKEN_KEY) || localStorage.getItem("refresh_token");
+                    if (savedRefreshToken) {
+                        localStorage.setItem(REFRESH_TOKEN_KEY, savedRefreshToken);
+                    }
+                }
 
                 // Clean up any legacy user data stored in localStorage
                 try {
                     localStorage.removeItem("indieg_auth_user");
+                    localStorage.removeItem("ludon_auth_user");
                     localStorage.removeItem("user_custom_avatar");
                 } catch {
                     // Ignore storage error
@@ -150,7 +211,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
                         if (refreshed) {
                             activeToken = refreshed;
                         }
-                    } else if (!activeToken && savedRefreshToken) {
+                    } else if (!activeToken) {
                         const refreshed = await performTokenRefresh();
                         if (refreshed) {
                             activeToken = refreshed;
@@ -163,6 +224,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
                         try {
                             const profile = await profilesApi.getMyProfile();
                             if (profile && profile.id) {
+                                queryClient.setQueryData(QUERY_KEYS.myProfile, profile);
                                 userObj = {
                                     id: profile.id,
                                     email: (profile as { email?: string }).email || tokenEmail || `${profile.username || "user"}@ludon.com`,
@@ -186,6 +248,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
                                     try {
                                         const profile = await profilesApi.getMyProfile();
                                         if (profile && profile.id) {
+                                            queryClient.setQueryData(QUERY_KEYS.myProfile, profile);
                                             userObj = {
                                                 id: profile.id,
                                                 email: (profile as { email?: string }).email || refreshedTokenEmail || `${profile.username || "user"}@ludon.com`,
@@ -249,6 +312,20 @@ export const useAuthStore = create<AuthState>((set, get) => ({
             // Ignore
         }
 
+        // Seed fresh profile into TanStack Query cache for instant access
+        if (userData && userData.id) {
+            queryClient.setQueryData(QUERY_KEYS.myProfile, {
+                id: userData.id,
+                name: userData.name,
+                username: userData.username,
+                avatarUrl: userData.avatarUrl || userData.avatar_url,
+                email: userData.email,
+                role: userData.role,
+                isVerified: userData.isVerified,
+                createdAt: userData.createdAt,
+            });
+        }
+
         if (typeof window !== "undefined") {
             localStorage.setItem(ACCESS_TOKEN_KEY, token);
             localStorage.setItem("access_token", token);
@@ -257,11 +334,13 @@ export const useAuthStore = create<AuthState>((set, get) => ({
                 localStorage.setItem("refresh_token", refToken);
             }
             // Ensure no user account information is stored in localStorage
+            localStorage.removeItem("ludon_auth_user");
             localStorage.removeItem("indieg_auth_user");
             localStorage.removeItem("user_custom_avatar");
             localStorage.removeItem("profile_hidden_sections_me");
 
             // Dispatch global event for other stores to reset prior state
+            window.dispatchEvent(new CustomEvent("ludon:auth-cleared"));
             window.dispatchEvent(new CustomEvent("indieg:auth-cleared"));
         }
 
@@ -280,7 +359,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
     logout: () => {
         clearTokenRefreshTimer();
-        void authApi.logout().catch(() => {});
+        const { refreshToken, accessToken } = get();
+        void authApi.logout(refreshToken, accessToken).catch(() => {});
 
         // 1. Clear TanStack Query Cache completely to wipe all profile, posts, communities, bookmarks, friends caches
         try {
@@ -293,23 +373,35 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         if (typeof window !== "undefined") {
             try {
                 localStorage.removeItem(ACCESS_TOKEN_KEY);
+                localStorage.removeItem(LEGACY_ACCESS_TOKEN_KEY);
                 localStorage.removeItem("access_token");
                 localStorage.removeItem(REFRESH_TOKEN_KEY);
+                localStorage.removeItem(LEGACY_REFRESH_TOKEN_KEY);
                 localStorage.removeItem("refresh_token");
+                localStorage.removeItem("ludon_auth_user");
                 localStorage.removeItem("indieg_auth_user");
                 localStorage.removeItem("user_custom_avatar");
-                localStorage.removeItem("ludon_access_token");
+                localStorage.removeItem("ludon_recent_communities");
                 localStorage.removeItem("indieg_recent_communities");
+                localStorage.removeItem("gamerhub_recent_searches");
+                localStorage.removeItem("ludon_needs_onboarding");
 
-                // Remove all profile hidden sections and draft keys
+                // Remove all user-scoped keys (prefixed session/profile/draft data)
                 const keysToRemove: string[] = [];
                 for (let i = 0; i < localStorage.length; i++) {
                     const k = localStorage.key(i);
                     if (k && (
                         k.startsWith("profile_hidden_sections_") ||
+                        k.startsWith("profile_equipped_badge_") ||
+                        k.startsWith("ludon-") ||
+                        k.startsWith("ludon_") ||
                         k.startsWith("indieg-") ||
+                        k.startsWith("indieg_") ||
                         k.startsWith("draft_") ||
-                        k.startsWith("user_")
+                        k.startsWith("user_") ||
+                        k === "gamerhub_recent_searches" ||
+                        k === "refresh_token" ||
+                        k === "access_token"
                     )) {
                         keysToRemove.push(k);
                     }
@@ -320,12 +412,14 @@ export const useAuthStore = create<AuthState>((set, get) => ({
             }
 
             try {
+                sessionStorage.removeItem("ludon_session_expired");
                 sessionStorage.removeItem("indieg_session_expired");
             } catch {
                 // Ignore storage errors
             }
 
             // 3. Dispatch global event for other stores to clean up in-memory data
+            window.dispatchEvent(new CustomEvent("ludon:auth-cleared"));
             window.dispatchEvent(new CustomEvent("indieg:auth-cleared"));
         }
 
@@ -376,43 +470,30 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
     requireVerifiedEmail: (actionName?: string | { vi: string; en: string }, onSuccess?: () => void) => {
         const { user } = get();
-        const isEn = useThemeStore.getState().language === "en";
         if (!user) {
-            get().openVerifyModal(
-                isEn
-                    ? "Please log in to perform this action."
-                    : "Vui lòng đăng nhập để thực hiện thao tác này."
-            );
+            get().openVerifyModal(translate("auth.loginRequiredDesc"));
             return false;
         }
         if (user.isVerified === false || !user.isVerified) {
-            let actionStrEn = "";
-            let actionStrVi = "";
+            let resolvedAction = "";
             if (typeof actionName === "object" && actionName !== null) {
-                actionStrEn = actionName.en;
-                actionStrVi = actionName.vi;
+                resolvedAction =
+                    ENABLE_LANGUAGE_SWITCH && useThemeStore.getState().language === "vi"
+                        ? actionName.vi
+                        : actionName.en;
             } else if (typeof actionName === "string") {
-                actionStrVi = actionName;
-                const mapping: Record<string, string> = {
-                    "đăng bài viết mới": "create a new post",
-                    "tạo bài viết": "create a post",
-                    "tham gia cộng đồng": "join this community",
-                    "tạo cộng đồng": "create a community",
-                    "gửi tin nhắn chat": "send chat messages",
-                    "tạo thảo luận mới": "create a new thread",
-                    "bình luận": "leave a comment",
-                    "thực hiện hành động này": "perform this action",
-                };
-                actionStrEn = mapping[actionName] || actionName;
+                const mappedKey = LEGACY_VERIFY_ACTION_KEY_MAP[actionName];
+                resolvedAction = mappedKey ? translate(mappedKey) : actionName;
             }
 
-            const msg = isEn
-                ? (actionStrEn
-                    ? `Account email not verified! Please verify your email (${user.email}) to ${actionStrEn}.`
-                    : `Account email not verified! Please verify your email (${user.email}) to perform this action.`)
-                : (actionStrVi
-                    ? `Tài khoản chưa xác thực email! Vui lòng xác minh địa chỉ email (${user.email}) để ${actionStrVi}.`
-                    : `Tài khoản chưa xác thực email! Vui lòng xác minh địa chỉ email (${user.email}) để thực hiện thao tác này.`);
+            const msg = resolvedAction
+                ? translate("auth.verifyEmailActionPrompt", {
+                      email: user.email,
+                      action: resolvedAction,
+                  })
+                : translate("auth.verifyEmailDefaultPrompt", {
+                      email: user.email,
+                  });
             get().openVerifyModal(msg);
             return false;
         }
@@ -422,26 +503,16 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         return true;
     },
 
-    toggleVerifyEmailStatus: () => {
-        const { user } = get();
-        if (user) {
-            const updatedUser = { ...user, isVerified: !user.isVerified };
-            get().login(updatedUser, get().accessToken || undefined, get().refreshToken || undefined);
-        }
-    },
-
     verifyEmail: async (token: string) => {
         try {
             await authApi.verifyEmail(token);
-            const { user } = get();
-            if (user) {
-                const updatedUser = { ...user, isVerified: true };
-                get().login(updatedUser, get().accessToken || undefined, get().refreshToken || undefined);
+            if (get().user) {
+                get().updateUser({ isVerified: true });
             }
             set({ isVerifyModalOpen: false, verifyModalMessage: null });
             return { success: true };
         } catch (err: unknown) {
-            const message = err instanceof Error ? err.message : "Xác thực email thất bại.";
+            const message = err instanceof Error ? err.message : translate("auth.errVerifyEmailFailed");
             return { success: false, error: message };
         }
     },
@@ -449,13 +520,13 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     resendVerification: async (email?: string) => {
         const targetEmail = email || get().user?.email;
         if (!targetEmail) {
-            return { success: false, error: "Không tìm thấy địa chỉ email." };
+            return { success: false, error: translate("auth.errEmailNotFound") };
         }
         try {
             const res = await authApi.resendVerification({ email: targetEmail });
             return { success: true, message: res?.message };
         } catch (err: unknown) {
-            const message = err instanceof Error ? err.message : "Không thể gửi email xác thực. Vui lòng thử lại.";
+            const message = err instanceof Error ? err.message : translate("auth.errResendVerificationFailed");
             return { success: false, error: message };
         }
     },
@@ -465,19 +536,21 @@ export const useAuthStore = create<AuthState>((set, get) => ({
             await authApi.forgotPassword({ email });
             return { success: true };
         } catch (err: unknown) {
-            const message = err instanceof Error ? err.message : "Không thể gửi yêu cầu đặt lại mật khẩu.";
+            const message = err instanceof Error ? err.message : translate("auth.errSendResetFail");
             return { success: false, error: message };
         }
     },
 
     resetPassword: async (password: string) => {
         try {
-            // Note: in OpenAPI spec resetPassword requires token & newPassword
-            const token = new URLSearchParams(window.location.search).get("token") || "reset-token";
+            const token = new URLSearchParams(window.location.search).get("token")?.trim();
+            if (!token) {
+                return { success: false, error: translate("auth.resetTokenMissing") };
+            }
             await authApi.resetPassword({ token, newPassword: password });
             return { success: true };
         } catch (err: unknown) {
-            const message = err instanceof Error ? err.message : "Không thể đặt lại mật khẩu.";
+            const message = err instanceof Error ? err.message : translate("auth.errResetFail");
             return { success: false, error: message };
         }
     },
@@ -487,7 +560,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
             await usersApi.changePassword({ oldPassword: currentPassword, newPassword });
             return { success: true };
         } catch (err: unknown) {
-            const message = err instanceof Error ? err.message : "Không thể đổi mật khẩu.";
+            const message = err instanceof Error ? err.message : translate("auth.errChangePasswordFailed");
             return { success: false, error: message };
         }
     },

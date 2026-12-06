@@ -1,19 +1,17 @@
 import React from "react";
 import { useNavigate } from "@tanstack/react-router";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faEnvelopeCircleCheck, faRightToBracket, faXmark } from "@fortawesome/free-solid-svg-icons";
+import { EnvelopeOpen as faEnvelopeCircleCheck, SignIn as faRightToBracket } from "@phosphor-icons/react";
 import { useAuthStore } from "../store/useAuthStore";
-import { useThemeStore } from "@/shared/store/useThemeStore";
+import { useTranslation } from "@/shared/hooks/useTranslate";
 import { AppModal } from "@/shared/components/ui/AppModal";
 
 export const VerifyNoticeModal: React.FC = () => {
     const navigate = useNavigate();
+    const { t } = useTranslation();
     const isVerifyModalOpen = useAuthStore((state) => state.isVerifyModalOpen);
     const verifyModalMessage = useAuthStore((state) => state.verifyModalMessage);
     const closeVerifyModal = useAuthStore((state) => state.closeVerifyModal);
     const user = useAuthStore((state) => state.user);
-    const language = useThemeStore((state) => state.language);
-    const isVi = language === "vi";
 
     if (!isVerifyModalOpen) return null;
 
@@ -34,12 +32,8 @@ export const VerifyNoticeModal: React.FC = () => {
             onClose={closeVerifyModal}
             title={
                 isLoginPrompt
-                    ? isVi
-                        ? "Yêu cầu đăng nhập"
-                        : "Login Required"
-                    : isVi
-                    ? "Xác thực Email"
-                    : "Email Verification"
+                    ? t("auth.loginRequiredTitle")
+                    : t("auth.emailVerificationTitle")
             }
             icon={isLoginPrompt ? faRightToBracket : faEnvelopeCircleCheck}
             variant="security"
@@ -51,7 +45,7 @@ export const VerifyNoticeModal: React.FC = () => {
                         onClick={closeVerifyModal}
                         className="px-3.5 py-1.5 rounded-[4px] text-xs font-semibold text-text-muted hover:text-text hover:bg-surface-hover/60 border border-divider-primary/50 transition-colors cursor-pointer"
                     >
-                        {isVi ? "Đóng" : "Close"}
+                        {t("common.close")}
                     </button>
                     <button
                         type="button"
@@ -59,12 +53,8 @@ export const VerifyNoticeModal: React.FC = () => {
                         className="px-4 py-1.5 rounded-[4px] text-xs font-bold text-white bg-primary hover:bg-primary/90 transition-colors cursor-pointer shadow-xs"
                     >
                         {isLoginPrompt
-                            ? isVi
-                                ? "Đăng nhập ngay"
-                                : "Log In Now"
-                            : isVi
-                            ? "Xác thực ngay"
-                            : "Verify Now"}
+                            ? t("authenticate.loginNow")
+                            : t("auth.verifyNow")}
                     </button>
                 </div>
             }
@@ -73,12 +63,8 @@ export const VerifyNoticeModal: React.FC = () => {
                 <p>
                     {verifyModalMessage ||
                         (isLoginPrompt
-                            ? isVi
-                                ? "Vui lòng đăng nhập để thực hiện thao tác này."
-                                : "Please log in to perform this action."
-                            : isVi
-                            ? "Tài khoản của bạn chưa được xác thực email. Vui lòng xác minh địa chỉ email để tiếp tục."
-                            : "Your email address is not verified yet. Please verify your email to proceed.")}
+                            ? t("auth.loginRequiredDesc")
+                            : t("auth.emailNotVerifiedDesc"))}
                 </p>
             </div>
         </AppModal>

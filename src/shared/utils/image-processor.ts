@@ -1,4 +1,12 @@
-export type UploadType = 'avatar' | 'cover' | 'post';
+import { translate } from '@/shared/hooks/useTranslate';
+
+export type UploadType =
+    | 'avatar'
+    | 'cover'
+    | 'post'
+    | 'comment'
+    | 'community-logo'
+    | 'community-cover';
 
 export interface ProcessedImageResult {
     blob: Blob;
@@ -8,14 +16,17 @@ export interface ProcessedImageResult {
 
 /**
  * Upload size limits (in bytes) per policy:
- * - Avatar: 5 MB
- * - Cover: 10 MB
+ * - Avatar / Comment / Community Logo: 5 MB
+ * - Cover / Community Cover: 10 MB
  * - Post: 15 MB
  */
 export const MAX_IMAGE_SIZES: Record<UploadType, number> = {
-    avatar: 5 * 1024 * 1024,  // 5 MB
-    cover: 10 * 1024 * 1024,  // 10 MB
-    post: 15 * 1024 * 1024,   // 15 MB
+    avatar: 5 * 1024 * 1024,             // 5 MB
+    cover: 10 * 1024 * 1024,             // 10 MB
+    post: 15 * 1024 * 1024,              // 15 MB
+    comment: 5 * 1024 * 1024,            // 5 MB
+    'community-logo': 5 * 1024 * 1024,   // 5 MB
+    'community-cover': 10 * 1024 * 1024, // 10 MB
 };
 
 export const ALLOWED_IMAGE_MIMES = [
@@ -31,7 +42,7 @@ export function validateImageFile(file: File, type: UploadType): void {
     const maxSize = MAX_IMAGE_SIZES[type];
     if (file.size > maxSize) {
         const limitMb = Math.round(maxSize / (1024 * 1024));
-        throw new Error(`Dung lượng file vượt quá giới hạn ${limitMb}MB cho ${type}.`);
+        throw new Error(translate('upload.errFileSizeLimit', { limitMb, type }));
     }
 
     const mime = (file.type || '').toLowerCase();
@@ -39,7 +50,7 @@ export function validateImageFile(file: File, type: UploadType): void {
     const hasValidExtension = /\.(jpe?g|png|webp)$/i.test(file.name);
 
     if (!isAllowedMime && !hasValidExtension) {
-        throw new Error('File không đúng định dạng. Chỉ chấp nhận JPG, PNG hoặc WebP.');
+        throw new Error(translate('upload.errInvalidFormat'));
     }
 }
 
@@ -64,7 +75,7 @@ export async function processImagePipeline(
         // Kích hoạt nếu file bị hỏng hoặc đổi extension giả mạo (ví dụ .exe -> .jpg)
         img.onerror = () => {
             URL.revokeObjectURL(objectUrl);
-            reject(new Error('File không phải là định dạng ảnh hợp lệ hoặc bị hỏng.'));
+            reject(new Error(translate('upload.errCorruptedImage')));
         };
 
         img.onload = () => {
@@ -73,41 +84,42 @@ export async function processImagePipeline(
 
             // 3. Kiểm tra dimension dị thường
             if (!width || !height || width <= 0 || height <= 0) {
-                return reject(new Error('Kích thước ảnh không hợp lệ.'));
+                return reject(new Error(translate('upload.errInvalidDimensions')));
             }
 
             if (width > 20000 || height > 20000) {
-                return reject(new Error('Kích thước ảnh quá lớn (vượt quá 20,000 px).'));
+                return reject(new Error(translate('upload.errDimensionsTooLarge')));
             }
 
             let targetWidth = width;
             let targetHeight = height;
             let quality = 0.8;
 
-            // [RULE 12] AVATAR: 256x256, Square Center Crop, WebP Q85
-            if (type === 'avatar') {
+            // [RULE 12] AVATAR / COMMUNITY LOGO: 256x256, Square Center Crop, WebP Q85
+            if (type === 'avatar' || type === 'community-logo') {
                 targetWidth = 256;
                 targetHeight = 256;
                 quality = 0.85;
-            } 
-            // [RULE 13] COVER: Max width 1920px, giữ tỷ lệ, Không Upscale, WebP Q85
-            else if (type === 'cover') {
+            }
+            // [RULE 13] COVER / COMMUNITY COVER: Max width 1920px, giữ tỷ lệ, Không Upscale, WebP Q85
+            else if (type === 'cover' || type === 'community-cover') {
                 quality = 0.85;
                 if (width > 1920) {
                     targetWidth = 1920;
                     targetHeight = Math.round((height * 1920) / width);
                 }
-            } 
-            // [RULE 14] POST IMAGE: Max 1600x1600, giữ tỷ lệ, Không Upscale, WebP Q80
-            else if (type === 'post') {
+            }
+            // [RULE 14] POST / COMMENT IMAGE: Max 1600x1600 (1200x1200 cho comment), giữ tỷ lệ, WebP Q80
+            else if (type === 'post' || type === 'comment') {
                 quality = 0.8;
-                if (width > 1600 || height > 1600) {
+                const maxDim = type === 'comment' ? 1200 : 1600;
+                if (width > maxDim || height > maxDim) {
                     if (width > height) {
-                        targetWidth = 1600;
-                        targetHeight = Math.round((height * 1600) / width);
+                        targetWidth = maxDim;
+                        targetHeight = Math.round((height * maxDim) / width);
                     } else {
-                        targetHeight = 1600;
-                        targetWidth = Math.round((width * 1600) / height);
+                        targetHeight = maxDim;
+                        targetWidth = Math.round((width * maxDim) / height);
                     }
                 }
             }
@@ -119,7 +131,7 @@ export async function processImagePipeline(
             const ctx = canvas.getContext('2d');
 
             if (!ctx) {
-                return reject(new Error('Không thể khởi tạo Canvas 2D Context.'));
+                return reject(new Error(translate('upload.errCanvasContext')));
             }
 
             // Smoothing quality cao
@@ -127,7 +139,7 @@ export async function processImagePipeline(
             ctx.imageSmoothingQuality = 'high';
 
             // 5. Render theo từng Policy
-            if (type === 'avatar') {
+            if (type === 'avatar' || type === 'community-logo') {
                 // Square Center Crop cho Avatar
                 const minDimension = Math.min(width, height);
                 const sourceX = (width - minDimension) / 2;
@@ -161,7 +173,7 @@ export async function processImagePipeline(
                             const fallbackBlob = new Blob([u8arr], { type: mime });
                             return resolve({ blob: fallbackBlob, width: targetWidth, height: targetHeight });
                         } catch {
-                            return reject(new Error('Chuyển đổi WebP thất bại.'));
+                            return reject(new Error(translate('upload.errWebpConversion')));
                         }
                     }
                     resolve({ blob, width: targetWidth, height: targetHeight });

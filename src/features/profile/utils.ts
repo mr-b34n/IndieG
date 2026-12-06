@@ -1,4 +1,6 @@
 import type { FriendEntry, FriendRequest } from "./types";
+import { translate } from "@/shared/hooks/useTranslate";
+import { useThemeStore } from "@/shared/store/useThemeStore";
 
 /**
  * Safely parse a friend item into FriendEntry
@@ -27,7 +29,7 @@ export function extractFriendEntry(item: unknown, currentUserId?: string): Frien
     if (!targetUser) return null;
 
     const rawId = typeof targetUser.id === "string" ? targetUser.id : (typeof targetUser.userId === "string" ? targetUser.userId : friendshipId || "");
-    const name = String(targetUser.displayName || targetUser.name || targetUser.username || "Gamer");
+    const name = String(targetUser.displayName || targetUser.name || targetUser.username || translate("profile.defaultGamerName"));
     const username = typeof targetUser.username === "string" ? targetUser.username : "";
     const handle = username ? `@${username.replace(/^@/, "")}` : `@${name.toLowerCase().replace(/\s+/g, "")}`;
     const avatar = (targetUser.avatarUrl || targetUser.avatar_url || targetUser.avatar) as string | undefined;
@@ -57,19 +59,20 @@ export function extractFriendRequest(item: unknown): FriendRequest | null {
     if (!id) return null;
 
     const userObj = (obj.requester || obj.addressee || obj.user || obj) as Record<string, unknown>;
-    const name = String(userObj.displayName || userObj.name || userObj.username || "Người dùng");
+    const name = String(userObj.displayName || userObj.name || userObj.username || translate("profile.defaultUserName"));
     const username = typeof userObj.username === "string" ? userObj.username : "";
     const handle = username ? `@${username.replace(/^@/, "")}` : `@${name.toLowerCase().replace(/\s+/g, "")}`;
     const avatar = (userObj.avatarUrl || userObj.avatar_url || userObj.avatar) as string | undefined;
     const game = typeof userObj.title === "string" ? userObj.title : null;
 
-    let time = "Gần đây";
+    const locale = useThemeStore.getState().language === "vi" ? "vi-VN" : "en-US";
+    let time = translate("profile.recently");
     if (typeof obj.createdAt === "string") {
         try {
             const date = new Date(obj.createdAt);
-            time = date.toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit", year: "numeric" });
+            time = date.toLocaleDateString(locale, { day: "2-digit", month: "2-digit", year: "numeric" });
         } catch {
-            time = "Gần đây";
+            time = translate("profile.recently");
         }
     }
 

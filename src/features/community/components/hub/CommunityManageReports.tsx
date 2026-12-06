@@ -1,15 +1,12 @@
 
 import { useTranslation } from "@/shared/hooks/useTranslate";
 import { useMemo, useState } from "react";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import {
-    faFlag,
-    faXmark,
-    faMicrophoneSlash,
-    faTrashCan,
-} from "@fortawesome/free-solid-svg-icons";
+import { AppIcon as FontAwesomeIcon } from "@/shared/components/ui/Icon";
+import { Flag as faFlag, X as faXmark, MicrophoneSlash as faMicrophoneSlash, Trash as faTrashCan } from "@phosphor-icons/react";
 import { useReportsQuery, useProfilesListQuery } from "@/shared/api/useQueries";
-import { extractReportList } from "@/shared/api";
+import { extractReportList, reportsApi } from "@/shared/api";
+import { toast } from "@/shared/store/useToastStore";
+import { useQueryClient } from "@tanstack/react-query";
 
 interface ReportItem {
     id: string;
@@ -27,28 +24,65 @@ interface ReportItem {
 interface CommunityManageReportsProps {
     communityId?: string;
     communityName: string;
-    isVi: boolean;
     onNavigateRules: () => void;
     userRole?: "owner" | "admin" | "moderator" | "member";
 }
 
 export const CommunityManageReports = ({
     communityId,
-    communityName,
-    isVi,
-    onNavigateRules,
-    userRole = "owner",
 }: CommunityManageReportsProps) => {
-    const { t } = useTranslation();
+    const { t, language } = useTranslation();
+    const isVi = language === "vi";
+    const queryClient = useQueryClient();
     const [reportFilter, setReportFilter] = useState<"all" | "pending" | "resolved" | "dismissed">("all");
+    const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
 
-    const { data: reportsData } = useReportsQuery();
+    const handleResolve = async (
+        reportId: string,
+        status: "resolved" | "dismissed",
+        note: string,
+        action?: "none" | "warning" | "content_removed" | "user_banned" | "no_action"
+    ) => {
+        try {
+            setActionLoadingId(reportId);
+            await reportsApi.resolve(reportId, {
+                status,
+                moderatorNote: note,
+                moderationAction: action,
+            });
+            await queryClient.invalidateQueries({ queryKey: ["reports"] });
+            toast.success(t("hub.toastReportResolved", { defaultValue: "Đã xử lý báo cáo." }));
+        } catch (err) {
+            console.error("Failed to resolve report:", err);
+            toast.error(t("hub.toastReportResolveFailed", { defaultValue: "Không thể xử lý báo cáo. Vui lòng thử lại." }));
+        } finally {
+            setActionLoadingId(null);
+        }
+    };
+
+    const { data: reportsData } = useReportsQuery(
+        (communityId ? { communityId } : undefined) as Parameters<typeof useReportsQuery>[0],
+        { enabled: Boolean(communityId) }
+    );
 
     const { data: profilesData } = useProfilesListQuery({ limit: 100 });
     const profilesMap = useMemo(() => {
         const map = new Map<string, { name: string; username: string; avatar: string }>();
         if (!profilesData) return map;
-        const rawProfiles = Array.isArray(profilesData) ? profilesData : (profilesData as any)?.data || (profilesData as any)?.items || [];
+        interface RawProfile {
+            id?: string | number;
+            userId?: string | number;
+            displayName?: string;
+            name?: string;
+            username?: string;
+            avatarUrl?: string;
+            avatar?: string;
+        }
+        const rawProfiles: RawProfile[] = Array.isArray(profilesData)
+            ? (profilesData as RawProfile[])
+            : (profilesData as { data?: RawProfile[]; items?: RawProfile[] } | undefined)?.data
+              || (profilesData as { data?: RawProfile[]; items?: RawProfile[] } | undefined)?.items
+              || [];
         for (const p of rawProfiles) {
             const uid = String(p.id || p.userId || "");
             if (uid) {
@@ -63,28 +97,65 @@ export const CommunityManageReports = ({
     }, [profilesData]);
 
     const reports: ReportItem[] = useMemo(() => {
-        const items = extractReportList(reportsData);
+        interface RawReportRecord {
+            id: string;
+            communityId?: string;
+            reporterId?: string;
+            reporter?: { name?: string; username?: string };
+            targetType?: string;
+            targetId?: string;
+            postId?: string;
+            commentId?: string;
+            post?: { title?: string; content?: string; authorId?: string; author?: { name?: string; username?: string } };
+            comment?: { content?: string; authorId?: string; author?: { name?: string; username?: string } };
+            targetAuthor?: { name?: string; username?: string };
+            targetUser?: { name?: string; username?: string };
+            reason?: string;
+            status?: string;
+            createdAt?: string;
+            moderatorNote?: string;
+            resolutionNote?: string;
+        }
+        const items = extractReportList(reportsData) as RawReportRecord[];
         const filteredByCommunity = communityId
-            ? items.filter((r: any) => !r.communityId || r.communityId === communityId)
+            ? items.filter((r) => !r.communityId || r.communityId === communityId)
             : items;
-        return filteredByCommunity.map((r: any) => {
+        return filteredByCommunity.map((r) => {
             const reporterProfile = r.reporterId ? profilesMap.get(r.reporterId) : undefined;
-            const reporterName = r.reporter?.name || r.reporter?.username || reporterProfile?.name || reporterProfile?.username || (r.reporterId ? `User (${r.reporterId.slice(0, 6)})` : (isVi ? "Người báo cáo" : "Reporter"));
-            const reporterHandle = r.reporter?.username ? `@${r.reporter.username}` : reporterProfile?.username ? `@${reporterProfile.username}` : (r.reporterId ? `@user_${r.reporterId.slice(0, 6)}` : "@reporter");
+            const reporterHandle = r.reporter?.username
+                ? `@${r.reporter.username}`
+                : reporterProfile?.username
+                ? `@${reporterProfile.username}`
+                : r.reporter?.name || reporterProfile?.name || (r.reporterId ? `@user_${r.reporterId.slice(0, 6)}` : t("hub.reporterFallback"));
+
+            const contentAuthorObj = r.post?.author || r.comment?.author || r.targetAuthor || r.targetUser;
+            const contentAuthorId = r.post?.authorId || r.comment?.authorId || (r.targetType === "user" ? r.targetId : undefined);
+            const contentAuthorProfile = contentAuthorId ? profilesMap.get(contentAuthorId) : undefined;
+            const authorName =
+                contentAuthorObj?.name ||
+                contentAuthorObj?.username ||
+                contentAuthorProfile?.name ||
+                contentAuthorProfile?.username ||
+                (contentAuthorId ? t("hub.userWithId", { id: contentAuthorId.slice(0, 6) }) : "");
+            const authorHandle = contentAuthorObj?.username
+                ? `@${contentAuthorObj.username}`
+                : contentAuthorProfile?.username
+                ? `@${contentAuthorProfile.username}`
+                : authorName;
 
             const targetType = (r.targetType || (r.postId ? "post" : r.commentId ? "comment" : "user")) as "post" | "comment" | "user";
             const targetTitle =
                 r.post?.title ||
                 (targetType === "user"
-                    ? (isVi ? `Báo cáo người dùng: ${r.targetId || "Tài khoản"}` : `Reported User: ${r.targetId || "Account"}`)
+                    ? t("hub.reportedUserTitle", { target: r.targetId || t("hub.accountFallback") })
                     : r.postId
-                    ? `Post #${r.postId.slice(0, 8)}`
-                    : `Comment #${(r.commentId || r.id).slice(0, 8)}`);
+                    ? t("hub.postNumber", { id: r.postId.slice(0, 8) })
+                    : t("hub.commentNumber", { id: (r.commentId || r.id).slice(0, 8) }));
             const targetExcerpt =
                 r.post?.content?.slice(0, 120) ||
                 r.comment?.content?.slice(0, 120) ||
                 r.reason ||
-                (isVi ? "Nội dung bị ẩn hoặc không thể tải được." : "Content is hidden or unavailable.");
+                t("hub.reportContentUnavailable");
             const status = (
                 r.status === "resolved" ? "resolved" : r.status === "dismissed" ? "dismissed" : "pending"
             ) as "pending" | "resolved" | "dismissed";
@@ -94,25 +165,25 @@ export const CommunityManageReports = ({
                 targetType,
                 targetTitle,
                 targetExcerpt,
-                authorName: reporterName,
-                authorHandle: reporterHandle,
+                authorName,
+                authorHandle,
                 reporterName: reporterHandle,
-                reason: r.reason || (isVi ? "Lý do báo cáo không xác định" : "Unspecified report reason"),
-                createdAt: r.createdAt ? new Date(r.createdAt).toLocaleDateString(isVi ? "vi-VN" : "en-US", { hour: '2-digit', minute: '2-digit' }) : (isVi ? "Mới đây" : "Recently"),
+                reason: r.reason || t("hub.reportReasonUnspecified"),
+                createdAt: r.createdAt ? new Date(r.createdAt).toLocaleDateString(isVi ? "vi-VN" : "en-US", { hour: '2-digit', minute: '2-digit' }) : t("hub.communitymanagemoderation_83"),
                 status,
             };
         });
-    }, [reportsData, profilesMap, isVi, communityId]);
+    }, [reportsData, profilesMap, isVi, communityId, t]);
 
     return (
         <div className="w-full flex flex-col gap-6 animate-fade-in">
             {/* Header */}
             <div className="flex flex-col gap-1">
                 <h1 className="text-xl font-extrabold text-text tracking-wide uppercase">
-                    {t('hub.communitymanagemoderation_105', { defaultValue: 'Báo cáo cộng đồng' })}
+                    {t("hub.manageReportsTitle")}
                 </h1>
                 <p className="text-sm text-text-muted">
-                    {t('hub.communitymanagemoderation_106', { defaultValue: 'Quản lý các nội dung và thành viên bị báo cáo' })}
+                    {t("hub.manageReportsSubtitle")}
                 </p>
             </div>
 
@@ -122,10 +193,10 @@ export const CommunityManageReports = ({
                     {(["all", "pending", "resolved", "dismissed"] as const).map((mode) => {
                         const count = mode === "all" ? reports.length : reports.filter((r) => r.status === mode).length;
                         const label =
-                            mode === "all" ? (isVi ? "Tất cả" : "All")
-                            : mode === "pending" ? (isVi ? "Đang chờ" : "Pending")
-                            : mode === "resolved" ? (isVi ? "Đã xử lý" : "Resolved")
-                            : (isVi ? "Đã từ chối" : "Dismissed");
+                            mode === "all" ? t("hub.communitymanagemoderation_105")
+                            : mode === "pending" ? t("hub.communitymanagemoderation_106")
+                            : mode === "resolved" ? t("hub.communitymanagemoderation_107")
+                            : t("hub.communitymanagemoderation_108");
                         const isActive = reportFilter === mode;
                         return (
                             <button
@@ -151,7 +222,7 @@ export const CommunityManageReports = ({
                 <div className="flex flex-col gap-3">
                     {reports.filter((r) => reportFilter === "all" || r.status === reportFilter).length === 0 ? (
                         <div className="p-8 text-center bg-surface-inner/40 rounded-[6px] border border-divider-primary/40">
-                            <p className="text-sm text-text-muted">{isVi ? "Không có báo cáo nào" : "No reports found"}</p>
+                            <p className="text-sm text-text-muted">{t("hub.noReportsFound")}</p>
                         </div>
                     ) : (
                         reports
@@ -172,13 +243,15 @@ export const CommunityManageReports = ({
                                         </p>
                                     </div>
                                     
-                                    <div className="flex items-center gap-4 text-xs font-mono text-text-muted mt-1">
+                                    <div className="flex items-center gap-4 text-xs font-mono text-text-muted mt-1 flex-wrap">
+                                        {report.authorHandle && (
+                                            <div className="flex items-center gap-1.5">
+                                                <span>{t("hub.reportAuthorLabel")}</span>
+                                                <span className="text-text font-bold">{report.authorHandle}</span>
+                                            </div>
+                                        )}
                                         <div className="flex items-center gap-1.5">
-                                            <span>Author:</span>
-                                            <span className="text-text font-bold">{report.authorHandle}</span>
-                                        </div>
-                                        <div className="flex items-center gap-1.5">
-                                            <span>Reported by:</span>
+                                            <span>{t("hub.reportedByLabel")}</span>
                                             <span className="text-primary font-bold">{report.reporterName}</span>
                                         </div>
                                     </div>
@@ -190,14 +263,29 @@ export const CommunityManageReports = ({
 
                                     {report.status === "pending" && (
                                         <div className="flex items-center gap-3 mt-3 pt-3 border-t border-divider-primary/20">
-                                            <button className="text-xs font-bold text-text-muted hover:text-text transition-colors cursor-pointer flex items-center gap-1.5">
-                                                <FontAwesomeIcon icon={faXmark} /> Dismiss
+                                            <button
+                                                type="button"
+                                                disabled={actionLoadingId === report.id}
+                                                onClick={() => handleResolve(report.id, "dismissed", t("hub.reportDismissNote"), "no_action")}
+                                                className="text-xs font-bold text-text-muted hover:text-text transition-colors cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
+                                            >
+                                                <FontAwesomeIcon icon={faXmark} /> {t("hub.communitymanagemoderation_111")}
                                             </button>
-                                            <button className="text-xs font-bold text-amber-500 hover:text-amber-400 transition-colors cursor-pointer flex items-center gap-1.5 ml-2">
-                                                <FontAwesomeIcon icon={faMicrophoneSlash} /> Mute Author
+                                            <button
+                                                type="button"
+                                                disabled={actionLoadingId === report.id}
+                                                onClick={() => handleResolve(report.id, "resolved", t("hub.reportWarnNote"), "warning")}
+                                                className="text-xs font-bold text-amber-500 hover:text-amber-400 transition-colors cursor-pointer flex items-center gap-1.5 ml-2 disabled:opacity-50"
+                                            >
+                                                <FontAwesomeIcon icon={faMicrophoneSlash} /> {t("hub.communitymanagemoderation_113")}
                                             </button>
-                                            <button className="text-xs font-bold text-rose-500 hover:text-rose-400 transition-colors cursor-pointer flex items-center gap-1.5 ml-auto">
-                                                <FontAwesomeIcon icon={faTrashCan} /> Remove Content
+                                            <button
+                                                type="button"
+                                                disabled={actionLoadingId === report.id}
+                                                onClick={() => handleResolve(report.id, "resolved", t("hub.reportRemoveNote"), "content_removed")}
+                                                className="text-xs font-bold text-rose-500 hover:text-rose-400 transition-colors cursor-pointer flex items-center gap-1.5 ml-auto disabled:opacity-50"
+                                            >
+                                                <FontAwesomeIcon icon={faTrashCan} /> {t("hub.communitymanagemoderation_115")}
                                             </button>
                                         </div>
                                     )}

@@ -1,31 +1,21 @@
 import { useTranslation } from "@/shared/hooks/useTranslate";
 import { useState, useMemo } from "react";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import {
-    faUserCheck,
-    faCheck,
-    faXmark,
-    faFlag,
-    faShieldHalved,
-    faClockRotateLeft,
-    faUserPlus,
-    faVolumeXmark,
-    faTrashCan,
-    faCircleCheck,
-    faTriangleExclamation,
-} from "@fortawesome/free-solid-svg-icons";
+import { AppIcon as FontAwesomeIcon } from "@/shared/components/ui/Icon";
+import { UserAvatar } from "@/shared/components/ui/UserAvatar";
+import { Check as faCheck, X as faXmark, UserPlus as faUserPlus, CheckCircle as faCircleCheck } from "@phosphor-icons/react";
 import {
     useCommunityMembersQuery,
     usePendingMembersQuery,
     useProfilesListQuery,
     useApproveJoinRequestMutation,
     useRejectJoinRequestMutation,
+    useChangeMemberRoleMutation,
     useReportsQuery,
-    useDeleteReportMutation,
     useCommunityModerationLogsQuery,
 } from "@/shared/api/useQueries";
 import { extractMemberList, extractReportList } from "@/shared/api";
 import type { CommunityMemberDto, ReportDto } from "@/shared/api/types";
+import { useTimedToast } from "../../utils/communityHelpers";
 
 interface JoinRequestItem {
     id: string;
@@ -73,21 +63,20 @@ interface ModeratorItem {
 interface CommunityManageModerationProps {
     communityId?: string;
     communityName: string;
-    initialTab?: "requests" | "reports" | "history" | "moderators";
-    isVi: boolean;
+    initialTab?: "queue" | "requests" | "history" | "moderators";
     onNavigateRules: () => void;
+    onNavigateReports?: () => void;
     userRole?: "owner" | "admin" | "moderator" | "member";
 }
 
 export const CommunityManageModeration = ({
     communityId,
-    communityName,
-    initialTab = "requests",
-    isVi,
-    onNavigateRules,
+    initialTab = "queue",
+    onNavigateReports,
     userRole = "owner",
 }: CommunityManageModerationProps) => {
-    const { t } = useTranslation();
+    const { t, language } = useTranslation();
+    const dateLocale = language === "vi" ? "vi-VN" : "en-US";
     const [subTabOverride, setSubTabOverride] = useState<"queue" | "requests" | "moderators" | "history" | null>(null);
     const [prevInitialTab, setPrevInitialTab] = useState(initialTab);
 
@@ -97,18 +86,9 @@ export const CommunityManageModeration = ({
     }
 
     const subTab = subTabOverride || initialTab;
-    const setSubTab = (tab: "requests" | "reports" | "moderators" | "history") => {
-        setSubTabOverride(tab);
-    };
-    const [reportFilter, setReportFilter] = useState<"all" | "pending" | "resolved" | "dismissed">("all");
-    const [toastMessage, setToastMessage] = useState<string | null>(null);
+    const { message: toastMessage, showToast, clearToast } = useTimedToast(3500);
 
     const isOwner = userRole === "owner" || userRole === "admin";
-
-    const showToast = (msg: string) => {
-        setToastMessage(msg);
-        setTimeout(() => setToastMessage(null), 3500);
-    };
 
     // 1. Pending Join Requests Query & Mutations
     const { data: pendingMembersData, refetch: refetchPending } = usePendingMembersQuery(communityId || "");
@@ -141,10 +121,10 @@ export const CommunityManageModeration = ({
         const items: CommunityMemberDto[] = extractMemberList(pendingMembersData);
         return items.map((m) => {
             const profile = profilesMap.get(m.userId);
-            const username = m.user?.name || m.user?.displayName || m.user?.username || profile?.name || (m.userId ? `Thành viên (${m.userId.slice(0, 6)})` : "Thành viên");
+            const username = m.user?.name || m.user?.displayName || m.user?.username || profile?.name || (m.userId ? t("hub.memberWithId", { id: m.userId.slice(0, 6) }) : t("hub.memberFallback"));
             const handleRaw = m.user?.username || m.user?.name || profile?.username || m.userId;
             const handle = handleRaw ? (String(handleRaw).startsWith("@") ? String(handleRaw) : `@${handleRaw}`) : `@${m.userId.slice(0, 6)}`;
-            const avatar = m.user?.avatarUrl || m.user?.avatar || profile?.avatar || `https://api.dicebear.com/7.x/bottts/svg?seed=${encodeURIComponent(String(handleRaw || m.userId))}`;
+            const avatar = m.user?.avatarUrl || m.user?.avatar || profile?.avatar || "";
 
             return {
                 id: m.userId,
@@ -153,19 +133,19 @@ export const CommunityManageModeration = ({
                 avatar,
                 note: t('hub.communitymanagemoderation_82'),
                 playtime: "—",
-                appliedAt: m.joinedAt ? new Date(m.joinedAt).toLocaleDateString("vi-VN") : (t('hub.communitymanagemoderation_83')),
+                appliedAt: m.joinedAt ? new Date(m.joinedAt).toLocaleDateString(dateLocale) : (t('hub.communitymanagemoderation_83')),
                 status: "pending" as const,
             };
         });
-    }, [pendingMembersData, profilesMap, isVi]);
+    }, [pendingMembersData, profilesMap, t, dateLocale]);
 
     const handleApproveRequest = async (id: string, name: string) => {
         try {
             await approveMutation.mutateAsync({ communityId: communityId || "", memberId: id });
             refetchPending();
-            showToast(isVi ? `Đã phê duyệt ${name} vào cộng đồng!` : `Approved ${name}'s join request.`);
+            showToast(t("hub.toastApprovedJoin", { name }));
         } catch {
-            showToast(isVi ? `Lỗi khi phê duyệt ${name}` : `Failed to approve ${name}`);
+            showToast(t("hub.toastApproveJoinFailed", { name }));
         }
     };
 
@@ -173,31 +153,60 @@ export const CommunityManageModeration = ({
         try {
             await rejectMutation.mutateAsync({ communityId: communityId || "", memberId: id });
             refetchPending();
-            showToast(isVi ? `Đã từ chối yêu cầu của ${name}.` : `Rejected ${name}'s request.`);
+            showToast(t("hub.toastRejectedJoin", { name }));
         } catch {
-            showToast(isVi ? `Lỗi khi từ chối yêu cầu của ${name}` : `Failed to reject ${name}`);
+            showToast(t("hub.toastRejectJoinFailed", { name }));
         }
     };
 
-    // 2. Reports Query & Mutations
-    const { data: reportsData, refetch: refetchReports } = useReportsQuery();
-    const deleteReportMutation = useDeleteReportMutation();
+    // 2. Reports Query & Mutations (scoped to current community)
+    const { data: reportsData } = useReportsQuery(
+        (communityId ? { communityId } : undefined) as Parameters<typeof useReportsQuery>[0],
+        { enabled: Boolean(communityId) }
+    );
 
     const reports: ReportItem[] = useMemo(() => {
         const items: ReportDto[] = extractReportList(reportsData);
-        return items.map((r) => {
+        const scopedItems = communityId
+            ? items.filter((r) => !r.communityId || r.communityId === communityId)
+            : items;
+        return scopedItems.map((r) => {
+            const raw = r as ReportDto & {
+                post?: { title?: string; content?: string; authorId?: string; author?: { name?: string; username?: string } };
+                comment?: { content?: string; authorId?: string; author?: { name?: string; username?: string } };
+                targetAuthor?: { name?: string; username?: string };
+                targetUser?: { name?: string; username?: string };
+            };
             const reporterProfile = r.reporterId ? profilesMap.get(r.reporterId) : undefined;
-            const reporterName = r.reporter?.name || r.reporter?.username || reporterProfile?.name || reporterProfile?.username || (r.reporterId ? `User (${r.reporterId.slice(0, 6)})` : "Người báo cáo");
-            const reporterHandle = r.reporter?.username ? `@${r.reporter.username}` : reporterProfile?.username ? `@${reporterProfile.username}` : (r.reporterId ? `@user_${r.reporterId.slice(0, 6)}` : "@reporter");
+            const reporterHandle = r.reporter?.username
+                ? `@${r.reporter.username}`
+                : reporterProfile?.username
+                ? `@${reporterProfile.username}`
+                : r.reporter?.name || reporterProfile?.name || (r.reporterId ? `@user_${r.reporterId.slice(0, 6)}` : t("hub.reporterFallback"));
+
+            const contentAuthorObj = raw.post?.author || raw.comment?.author || raw.targetAuthor || raw.targetUser;
+            const contentAuthorId = raw.post?.authorId || raw.comment?.authorId || ((r.targetType as string) === "user" ? r.targetId : undefined);
+            const contentAuthorProfile = contentAuthorId ? profilesMap.get(contentAuthorId) : undefined;
+            const authorName =
+                contentAuthorObj?.name ||
+                contentAuthorObj?.username ||
+                contentAuthorProfile?.name ||
+                contentAuthorProfile?.username ||
+                (contentAuthorId ? t("hub.userWithId", { id: contentAuthorId.slice(0, 6) }) : t("hub.unknownAuthor", { defaultValue: "Unknown" }));
+            const authorHandle = contentAuthorObj?.username
+                ? `@${contentAuthorObj.username}`
+                : contentAuthorProfile?.username
+                ? `@${contentAuthorProfile.username}`
+                : authorName;
 
             const targetType = (r.targetType || (r.postId ? "post" : r.commentId ? "comment" : "user")) as "post" | "comment" | "user";
             const targetTitle =
                 r.post?.title ||
                 (targetType === "user"
-                    ? (isVi ? `Báo cáo người dùng: ${r.targetId || "Tài khoản"}` : `Reported User: ${r.targetId || "Account"}`)
+                    ? t("hub.reportedUserTitle", { target: r.targetId || t("hub.accountFallback") })
                     : r.postId
-                    ? `Post #${r.postId.slice(0, 8)}`
-                    : `Comment #${(r.commentId || r.id).slice(0, 8)}`);
+                    ? t("hub.postNumber", { id: r.postId.slice(0, 8) })
+                    : t("hub.commentNumber", { id: (r.commentId || r.id).slice(0, 8) }));
             const targetExcerpt =
                 r.post?.content?.slice(0, 120) ||
                 r.comment?.content?.slice(0, 120) ||
@@ -212,92 +221,88 @@ export const CommunityManageModeration = ({
                 targetType,
                 targetTitle,
                 targetExcerpt,
-                authorName: reporterName,
-                authorHandle: reporterHandle,
+                authorName,
+                authorHandle,
                 reporterName: reporterHandle,
                 reason: r.reason || (t('hub.communitymanagemoderation_85')),
-                createdAt: r.createdAt ? new Date(r.createdAt).toLocaleDateString("vi-VN", { hour: '2-digit', minute: '2-digit' }) : (t('hub.communitymanagemoderation_86')),
+                createdAt: r.createdAt ? new Date(r.createdAt).toLocaleDateString(dateLocale, { hour: '2-digit', minute: '2-digit' }) : (t('hub.communitymanagemoderation_86')),
                 status,
             };
         });
-    }, [reportsData, profilesMap, isVi]);
+    }, [reportsData, profilesMap, dateLocale, communityId, t]);
 
-    const handleResolveReport = async (id: string, actionDesc: string) => {
-        try {
-            await deleteReportMutation.mutateAsync(id);
-            refetchReports();
-            showToast(isVi ? `Đã giải quyết báo cáo (${actionDesc})` : `Report resolved (${actionDesc})`);
-        } catch {
-            showToast(t('hub.communitymanagemoderation_87'));
-        }
-    };
+    // 3. Moderators Team Query & Real Role Mutations
+    const { data: allMembersData, refetch: refetchMembers } = useCommunityMembersQuery(communityId || "");
+    const changeRoleMutation = useChangeMemberRoleMutation();
 
-    const handleDismissReport = async (id: string) => {
-        try {
-            await deleteReportMutation.mutateAsync(id);
-            refetchReports();
-            showToast(t('hub.communitymanagemoderation_88'));
-        } catch {
-            showToast(t('hub.communitymanagemoderation_89'));
-        }
-    };
-
-    // 3. Moderators Team Query
-    const { data: allMembersData } = useCommunityMembersQuery(communityId || "");
-    const [localPromotedMods, setLocalPromotedMods] = useState<ModeratorItem[]>([]);
+    const promotableMembers = useMemo(() => {
+        const items: CommunityMemberDto[] = extractMemberList(allMembersData);
+        return items
+            .filter((m) => m.role !== "owner" && m.role !== "moderator" && m.status !== "banned" && m.status !== "pending")
+            .map((m) => {
+                const profile = profilesMap.get(m.userId);
+                return {
+                    id: m.userId,
+                    name: m.user?.name || m.user?.displayName || m.user?.username || profile?.name || t("hub.memberWithId", { id: m.userId.slice(0, 6) }),
+                    handle: m.user?.username ? `@${m.user.username}` : profile?.username ? `@${profile.username}` : `@${m.userId.slice(0, 6)}`,
+                };
+            });
+    }, [allMembersData, profilesMap, t]);
 
     const moderators: ModeratorItem[] = useMemo(() => {
         const items: CommunityMemberDto[] = extractMemberList(allMembersData);
-        const staff = items.filter((m) => m.role === "owner" || m.role === "admin" || m.role === "moderator");
-        const mapped = staff.map((m) => {
+        const staff = items.filter((m) => m.role === "owner" || m.role === "moderator");
+        return staff.map((m) => {
             const profile = profilesMap.get(m.userId);
             return {
                 id: m.userId,
-                name: m.user?.name || m.user?.displayName || m.user?.username || profile?.name || `Thành viên (${m.userId.slice(0, 6)})`,
+                name: m.user?.name || m.user?.displayName || m.user?.username || profile?.name || t("hub.memberWithId", { id: m.userId.slice(0, 6) }),
                 handle: m.user?.username ? `@${m.user.username}` : m.user?.name ? `@${m.user.name}` : profile?.username ? `@${profile.username}` : `@${m.userId.slice(0, 6)}`,
-                avatar: m.user?.avatar || m.user?.avatarUrl || profile?.avatar || `https://api.dicebear.com/7.x/bottts/svg?seed=${encodeURIComponent(m.user?.username || m.user?.name || m.userId)}`,
-                role: (m.role === "owner" || m.role === "admin") ? ("Owner" as const) : ("Moderator" as const),
-                assignedAt: m.joinedAt ? new Date(m.joinedAt).toLocaleDateString("vi-VN") : "2026",
+                avatar: m.user?.avatar || m.user?.avatarUrl || profile?.avatar || "",
+                role: m.role === "owner" ? ("Owner" as const) : ("Moderator" as const),
+                assignedAt: m.joinedAt ? new Date(m.joinedAt).toLocaleDateString(dateLocale) : "2026",
                 actionsCount: 0,
             };
         });
-        return [...mapped, ...localPromotedMods.filter(l => !mapped.some(m => m.id === l.id))];
-    }, [allMembersData, localPromotedMods, profilesMap]);
+    }, [allMembersData, profilesMap, t, dateLocale]);
 
     const [isPromoteModalOpen, setIsPromoteModalOpen] = useState(false);
-    const [promoteCandidateHandle, setPromoteCandidateHandle] = useState("");
+    const [promoteCandidateId, setPromoteCandidateId] = useState("");
 
-    const handleDemoteModerator = (id: string, name: string) => {
+    const handleDemoteModerator = async (id: string, name: string) => {
         if (!isOwner) {
             showToast(t('hub.communitymanagemoderation_90'));
             return;
         }
-        if (!window.confirm(isVi ? `Xác nhận gỡ quyền Điều hành viên của ${name}?` : `Demote ${name} from Moderator?`)) {
+        if (!communityId) return;
+        if (!window.confirm(t("hub.confirmDemoteMod", { name }))) {
             return;
         }
-        setLocalPromotedMods((prev) => prev.filter((m) => m.id !== id));
-        showToast(isVi ? `Đã gỡ quyền Điều hành viên của ${name}.` : `Removed ${name} from Moderator team.`);
+        try {
+            await changeRoleMutation.mutateAsync({ communityId, memberId: id, role: "member" });
+            await refetchMembers();
+            showToast(t("hub.toastDemotedMod", { name }));
+        } catch {
+            showToast(t("hub.toastDemoteModFailed", { name }));
+        }
     };
 
-    const handlePromoteCandidate = () => {
+    const handlePromoteCandidate = async () => {
         if (!isOwner) {
             showToast(t('hub.communitymanagemoderation_91'));
             return;
         }
-        if (!promoteCandidateHandle.trim()) return;
-        const newMod: ModeratorItem = {
-            id: `mod-${Date.now()}`,
-            name: promoteCandidateHandle.replace("@", ""),
-            handle: promoteCandidateHandle.startsWith("@") ? promoteCandidateHandle : `@${promoteCandidateHandle}`,
-            avatar: `https://api.dicebear.com/7.x/bottts/svg?seed=${promoteCandidateHandle}`,
-            role: "Moderator",
-            assignedAt: t('hub.communitymanagemoderation_92'),
-            actionsCount: 0,
-        };
-        setLocalPromotedMods((prev) => [...prev, newMod]);
-        setPromoteCandidateHandle("");
-        setIsPromoteModalOpen(false);
-        showToast(isVi ? `Đã thăng cấp ${newMod.name} làm Điều hành viên!` : `Promoted ${newMod.name} to Moderator.`);
+        if (!communityId || !promoteCandidateId) return;
+        const target = promotableMembers.find((m) => m.id === promoteCandidateId);
+        try {
+            await changeRoleMutation.mutateAsync({ communityId, memberId: promoteCandidateId, role: "moderator" });
+            await refetchMembers();
+            setPromoteCandidateId("");
+            setIsPromoteModalOpen(false);
+            showToast(t("hub.toastPromotedMod", { name: target?.name || t("hub.memberFallback") }));
+        } catch {
+            showToast(t("hub.toastPromoteModFailed"));
+        }
     };
 
     // 4. Moderation History Audit Log (from /communities/:id/members/moderation-logs)
@@ -306,16 +311,15 @@ export const CommunityManageModeration = ({
         if (!logsResponse?.data) return [];
         return logsResponse.data.map((log) => ({
             id: log.id,
-            actor: log.moderatorId ? `Mod (${log.moderatorId.slice(0, 6)})` : "Moderator",
+            actor: log.moderatorId ? t("hub.modWithId", { id: log.moderatorId.slice(0, 6) }) : t("hub.communitymanagemoderation_122"),
             action: log.action,
-            target: log.targetUserId ? `@${log.targetUserId.slice(0, 8)}` : (log.targetPostId ? `Post #${log.targetPostId}` : ""),
+            target: log.targetUserId ? `@${log.targetUserId.slice(0, 8)}` : (log.targetPostId ? t("hub.postNumber", { id: log.targetPostId }) : ""),
             reason: log.reason,
-            timestamp: new Date(log.createdAt).toLocaleDateString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }),
+            timestamp: new Date(log.createdAt).toLocaleDateString(dateLocale, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }),
         }));
-    }, [logsResponse]);
+    }, [logsResponse, t, dateLocale]);
 
     const pendingRequestsCount = joinRequests.filter((r) => r.status === "pending").length;
-    const pendingReportsCount = reports.filter((r) => r.status === "pending").length;
 
     return (
         <div className="w-full flex flex-col gap-6 animate-fade-in text-text select-none">
@@ -328,7 +332,7 @@ export const CommunityManageModeration = ({
                     </div>
                     <button
                         type="button"
-                        onClick={() => setToastMessage(null)}
+                        onClick={clearToast}
                         className="text-text-muted hover:text-text cursor-pointer"
                     >
                         <FontAwesomeIcon icon={faXmark} />
@@ -349,7 +353,7 @@ export const CommunityManageModeration = ({
                             : "border-transparent text-text-muted hover:text-text"
                     }`}
                 >
-                    <span className="uppercase tracking-wider">{isVi ? "Hàng đợi" : "Queue"}</span>
+                    <span className="uppercase tracking-wider">{t("hub.modTabQueue")}</span>
                     {(pendingRequestsCount > 0 || (reports && reports.filter(r => r.status === 'pending').length > 0)) && (
                         <span className={`px-1.5 py-0.5 rounded text-[10px] ${subTab === "queue" ? "bg-primary/20 text-primary" : "bg-rose-500/10 text-rose-500"}`}>
                             {pendingRequestsCount + (reports ? reports.filter(r => r.status === 'pending').length : 0)}
@@ -366,7 +370,7 @@ export const CommunityManageModeration = ({
                             : "border-transparent text-text-muted hover:text-text"
                     }`}
                 >
-                    <span className="uppercase tracking-wider">{isVi ? "Yêu cầu gia nhập" : "Join Requests"}</span>
+                    <span className="uppercase tracking-wider">{t("hub.communitymanagemoderation_94")}</span>
                     {pendingRequestsCount > 0 && (
                         <span className={`px-1.5 py-0.5 rounded text-[10px] ${subTab === "requests" ? "bg-primary/20 text-primary" : "bg-surface-inner text-text-faint"}`}>
                             {pendingRequestsCount}
@@ -383,7 +387,7 @@ export const CommunityManageModeration = ({
                             : "border-transparent text-text-muted hover:text-text"
                     }`}
                 >
-                    <span className="uppercase tracking-wider">{isVi ? "Đội ngũ điều hành" : "Moderator Team"}</span>
+                    <span className="uppercase tracking-wider">{t("hub.communitymanagemoderation_96")}</span>
                 </button>
 
                 <button
@@ -395,7 +399,7 @@ export const CommunityManageModeration = ({
                             : "border-transparent text-text-muted hover:text-text"
                     }`}
                 >
-                    <span className="uppercase tracking-wider">{isVi ? "Nhật ký kiểm duyệt" : "Audit Log"}</span>
+                    <span className="uppercase tracking-wider">{t("hub.auditLog")}</span>
                 </button>
             </div>
 
@@ -404,54 +408,58 @@ export const CommunityManageModeration = ({
                 <div className="flex flex-col gap-6 animate-fade-in">
                     <div className="flex flex-col gap-1">
                         <h2 className="text-sm font-bold text-text uppercase tracking-wider">
-                            {isVi ? "HÀNG ĐỢI KIỂM DUYỆT" : "MODERATION QUEUE"}
+                            {t("hub.modQueueTitle")}
                         </h2>
                         <p className="text-xs text-text-muted">
-                            {isVi
-                                ? `${pendingRequestsCount + (reports ? reports.filter(r => r.status === 'pending').length : 0)} mục cần chú ý`
-                                : `${pendingRequestsCount + (reports ? reports.filter(r => r.status === 'pending').length : 0)} items need attention`}
+                            {t("hub.itemsNeedAttention", { count: pendingRequestsCount + (reports ? reports.filter(r => r.status === 'pending').length : 0) })}
                         </p>
                     </div>
 
                     <div className="flex flex-col gap-3">
                         <h3 className="text-xs font-bold text-text-faint uppercase tracking-wider mb-1">
-                            {isVi ? "Báo cáo chờ xử lý" : "Pending Reports"}
+                            {t("hub.pendingReportsTitle")}
                         </h3>
                         {reports && reports.filter(r => r.status === 'pending').length > 0 ? (
                             reports.filter(r => r.status === 'pending').slice(0, 3).map((report) => (
                                 <div key={report.id} className="p-3 bg-surface border border-divider-primary/30 rounded-lg flex flex-col gap-2">
                                     <div className="flex justify-between items-center text-[10px] font-mono text-text-faint">
                                         <span className="uppercase text-amber-500 font-bold">
-                                            {report.targetType} {isVi ? "bị báo cáo" : "reported"}
+                                            {t("hub.reportedTarget", { type: report.targetType })}
                                         </span>
                                         <span>{report.createdAt}</span>
                                     </div>
                                     <p className="text-xs text-text line-clamp-2">"{report.targetExcerpt}"</p>
-                                    <button onClick={() => setSubTabOverride("reports")} className="text-xs font-bold text-primary self-start hover:underline mt-1">
-                                        {isVi ? "Xem báo cáo →" : "Review Report →"}
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            if (onNavigateReports) {
+                                                onNavigateReports();
+                                            }
+                                        }}
+                                        className="text-xs font-bold text-primary self-start hover:underline mt-1 cursor-pointer"
+                                    >
+                                        {t("hub.reviewReportArrow")}
                                     </button>
                                 </div>
                             ))
                         ) : (
-                            <p className="text-xs text-text-muted">{isVi ? "Không có báo cáo nào." : "No pending reports."}</p>
+                            <p className="text-xs text-text-muted">{t("hub.noPendingReports")}</p>
                         )}
                     </div>
 
                     <div className="flex flex-col gap-3 mt-2">
                         <h3 className="text-xs font-bold text-text-faint uppercase tracking-wider mb-1">
-                            {isVi ? "Yêu cầu gia nhập" : "Join Requests"}
+                            {t("hub.communitymanagemoderation_94")}
                         </h3>
                         {pendingRequestsCount > 0 ? (
                             <p className="text-xs text-text-muted">
-                                {isVi
-                                    ? `Có ${pendingRequestsCount} người dùng đang chờ duyệt. `
-                                    : `There are ${pendingRequestsCount} users waiting to join. `}
+                                {t("hub.usersWaitingToJoin", { count: pendingRequestsCount })}{" "}
                                 <button onClick={() => setSubTabOverride("requests")} className="text-primary font-bold hover:underline">
-                                    {isVi ? "Xem yêu cầu →" : "Review Requests →"}
+                                    {t("hub.reviewRequestsArrow")}
                                 </button>
                             </p>
                         ) : (
-                            <p className="text-xs text-text-muted">{isVi ? "Không có yêu cầu nào." : "No pending join requests."}</p>
+                            <p className="text-xs text-text-muted">{t("hub.communitymanagemoderation_100")}</p>
                         )}
                     </div>
                 </div>
@@ -477,10 +485,11 @@ export const CommunityManageModeration = ({
                                     className="p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-surface-hover/30 transition-colors"
                                 >
                                     <div className="flex items-start gap-3 min-w-0">
-                                        <img
+                                        <UserAvatar
                                             src={req.avatar}
-                                            alt={req.username}
-                                            className="w-9 h-9 rounded-[4px] object-cover bg-surface shrink-0"
+                                            name={req.username || req.handle}
+                                            className="w-9 h-9"
+                                            textClassName="text-xs"
                                         />
                                         <div className="flex flex-col min-w-0">
                                             <div className="flex items-center gap-2 flex-wrap">
@@ -549,7 +558,7 @@ export const CommunityManageModeration = ({
                     <div className="flex items-center justify-between">
                         <div>
                             <span className="text-xs font-mono font-bold uppercase tracking-wider text-text">
-                                COMMUNITY MODERATORS ({moderators.length})
+                                {t("hub.communityModeratorsHeading", { count: moderators.length })}
                             </span>
                             <p className="text-xs text-text-muted mt-0.5">
                                 {t('hub.communitymanagemoderation_118')}
@@ -580,10 +589,11 @@ export const CommunityManageModeration = ({
                                     className="p-3.5 flex items-center justify-between gap-3 hover:bg-surface-hover/30 transition-colors"
                                 >
                                     <div className="flex items-center gap-3 min-w-0">
-                                        <img
+                                        <UserAvatar
                                             src={mod.avatar}
-                                            alt={mod.name}
-                                            className="w-9 h-9 rounded-[4px] object-cover bg-surface shrink-0"
+                                            name={mod.name || mod.handle}
+                                            className="w-9 h-9"
+                                            textClassName="text-xs"
                                         />
                                         <div className="flex flex-col min-w-0">
                                             <div className="flex items-center gap-2">
@@ -598,11 +608,11 @@ export const CommunityManageModeration = ({
                                                         ? "bg-amber-500/15 border border-amber-500/30 text-amber-400"
                                                         : "bg-primary/15 border border-primary/30 text-primary"
                                                 }`}>
-                                                    {mod.role}
+                                                    {mod.role === "Owner" ? t("hub.roleOwner") : t("hub.communitymanagemoderation_122")}
                                                 </span>
                                             </div>
                                             <span className="text-[11px] font-mono text-text-faint mt-0.5">
-                                                {isVi ? `Bổ nhiệm từ ${mod.assignedAt} ` : `Appointed ${mod.assignedAt} `}
+                                                {t("hub.appointedDate", { date: mod.assignedAt })}
                                             </span>
                                         </div>
                                     </div>
@@ -643,17 +653,27 @@ export const CommunityManageModeration = ({
                                 {t('hub.communitymanagemoderation_125')}
                             </p>
                             <div className="flex items-center gap-2">
-                                <input
-                                    type="text"
-                                    value={promoteCandidateHandle}
-                                    onChange={(e) => setPromoteCandidateHandle(e.target.value)}
-                                    placeholder="@username"
+                                <select
+                                    value={promoteCandidateId}
+                                    onChange={(e) => setPromoteCandidateId(e.target.value)}
                                     className="flex-1 h-8 px-3 rounded-[4px] bg-surface border border-divider-primary text-xs text-text focus:outline-none focus:border-primary"
-                                />
+                                >
+                                    <option value="">
+                                        {promotableMembers.length === 0
+                                            ? t("hub.noEligibleMembers")
+                                            : t("hub.selectMemberOption")}
+                                    </option>
+                                    {promotableMembers.map((m) => (
+                                        <option key={m.id} value={m.id}>
+                                            {m.name} ({m.handle})
+                                        </option>
+                                    ))}
+                                </select>
                                 <button
                                     type="button"
+                                    disabled={!promoteCandidateId || changeRoleMutation.isPending}
                                     onClick={handlePromoteCandidate}
-                                    className="px-3.5 h-8 rounded-[4px] bg-primary text-xs font-bold text-white hover:bg-primary/90 cursor-pointer"
+                                    className="px-3.5 h-8 rounded-[4px] bg-primary text-xs font-bold text-white hover:bg-primary/90 disabled:opacity-50 cursor-pointer"
                                 >
                                     {t('hub.communitymanagemoderation_126')}
                                 </button>

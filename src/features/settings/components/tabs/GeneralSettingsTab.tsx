@@ -2,9 +2,10 @@ import {
     Monitor,
     Moon,
     Sun,
-    CheckCircle2,
-} from 'lucide-react';
+    CheckCircle as CheckCircle2,
+} from '@phosphor-icons/react';
 import { useTranslation } from '@/shared/hooks/useTranslate';
+import { ENABLE_LANGUAGE_SWITCH } from '@/shared/store/useThemeStore';
 import { cn } from '@/shared/utils/cn';
 
 interface GeneralSettingsTabProps {
@@ -27,8 +28,8 @@ export function GeneralSettingsTab({
     const themeOptions = [
         {
             id: 'auto' as const,
-            label: t('settings.general.autoMode', { defaultValue: 'Tự động' }),
-            shortDesc: `${t('settings.general.autoModeShortDesc', { defaultValue: 'Đồng bộ thiết bị' })} (${theme === 'dark' ? 'Dark' : 'Light'})`,
+            label: t('settings.general.autoMode'),
+            shortDesc: `${t('settings.general.autoModeShortDesc')} (${theme === 'dark' ? t('settings.general.darkShort') : t('settings.general.lightShort')})`,
             icon: Monitor,
             preview: (
                 <div className="w-full h-22 rounded-xl overflow-hidden flex shadow-md relative select-none">
@@ -121,7 +122,10 @@ export function GeneralSettingsTab({
                             <button
                                 key={opt.id}
                                 type="button"
-                                onClick={() => onUpdateTheme(opt.id)}
+                                aria-pressed={isSelected}
+                                onClick={() => {
+                                    if (!isSelected) onUpdateTheme(opt.id);
+                                }}
                                 className={cn(
                                     "p-3.5 rounded-2xl text-left transition-all duration-200 cursor-pointer flex flex-col justify-between gap-3 relative select-none group",
                                     isSelected
@@ -153,7 +157,8 @@ export function GeneralSettingsTab({
                 </div>
             </div>
 
-            {/* Language Section */}
+            {/* Language Section (temporarily disabled while defaulting to English) */}
+            {ENABLE_LANGUAGE_SWITCH && (
             <div className="space-y-3.5">
                 <div>
                     <h3 className="text-xs font-extrabold text-text uppercase tracking-wider">
@@ -234,6 +239,7 @@ export function GeneralSettingsTab({
                     </button>
                 </div>
             </div>
+            )}
         </div>
     );
 }

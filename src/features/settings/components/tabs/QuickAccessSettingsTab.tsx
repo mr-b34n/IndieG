@@ -1,15 +1,19 @@
 import { useState, useMemo } from 'react';
 import {
-    CheckCircle2,
+    CheckCircle as CheckCircle2,
     ArrowLeft,
     ArrowRight,
-    Trash2,
+    Trash as Trash2,
     Plus,
-    Search,
-    Pin,
-} from 'lucide-react';
-import { useGameStore } from '@/features/game';
-import { INITIAL_GAMES } from '@/features/game/constants';
+    MagnifyingGlass as Search,
+    PushPin as Pin,
+    CircleNotch as Loader2,
+    GameController as Gamepad2,
+} from '@phosphor-icons/react';
+import { extractGamesList } from '@/features/game/utils/gameHubHelpers';
+import { useGamesQuery } from '@/shared/api/useQueries';
+import { mapGameDtoToGameData } from '@/shared/api/types';
+import { type GameData } from '@/features/game/types';
 import { useTranslation } from '@/shared/hooks/useTranslate';
 import { Button } from '@/shared/components/ui/button';
 import { cn } from '@/shared/utils/cn';
@@ -17,7 +21,10 @@ import { cn } from '@/shared/utils/cn';
 interface QuickAccessSettingsTabProps {
     tempSelectedSlugs: string[];
     saveQuickAccessSuccess: boolean;
+    isSavingQuickAccess: boolean;
+    hasUnsavedQuickAccess: boolean;
     onSaveQuickAccess: () => void;
+    onResetQuickAccess: () => void;
     onMoveGame: (slug: string, direction: "up" | "down") => void;
     onToggleSelectSlug: (slug: string) => void;
     onRemoveSlug: (slug: string) => void;
@@ -28,7 +35,10 @@ const MAX_SLOTS = 4;
 export function QuickAccessSettingsTab({
     tempSelectedSlugs,
     saveQuickAccessSuccess,
+    isSavingQuickAccess,
+    hasUnsavedQuickAccess,
     onSaveQuickAccess,
+    onResetQuickAccess,
     onMoveGame,
     onToggleSelectSlug,
     onRemoveSlug,
@@ -36,11 +46,14 @@ export function QuickAccessSettingsTab({
     const { t } = useTranslation();
     const [searchQuery, setSearchQuery] = useState('');
 
-    const storeGames = useGameStore((state) => state.games);
-    const allGames = useMemo(() => {
-        if (storeGames && storeGames.length > 0) return storeGames;
-        return INITIAL_GAMES;
-    }, [storeGames]);
+    const { data: apiGamesData } = useGamesQuery({ limit: 50 });
+    const allGames = useMemo<GameData[]>(() => {
+        const remoteList = extractGamesList(apiGamesData);
+        if (remoteList.length > 0) {
+            return remoteList.map((item) => mapGameDtoToGameData(item));
+        }
+        return [];
+    }, [apiGamesData]);
 
     const filteredGames = useMemo(() => {
         const query = searchQuery.trim().toLowerCase();
@@ -55,7 +68,8 @@ export function QuickAccessSettingsTab({
 
     const slots = Array.from({ length: MAX_SLOTS }, (_, index) => {
         const slug = tempSelectedSlugs[index];
-        const game = slug ? allGames.find((g) => g.slug === slug) : null;
+        const normalized = slug ? slug.trim().toLowerCase() : '';
+        const game = normalized ? allGames.find((g) => g.slug.trim().toLowerCase() === normalized) : null;
         return { index, slug, game };
     });
 
@@ -73,8 +87,8 @@ export function QuickAccessSettingsTab({
 
             {/* 4 Pinned Slots Visual Bar */}
             <div className="space-y-3.5">
-                <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
+                <div className="flex items-center justify-between flex-wrap gap-2.5">
+                    <div className="flex items-center gap-2 flex-wrap">
                         <Pin className="size-4 text-primary" />
                         <h3 className="text-xs font-extrabold text-text uppercase tracking-wider">
                             {t('settings.quickAccess.pinnedList', { defaultValue: 'Vị trí ghim lối tắt' })}
@@ -82,20 +96,46 @@ export function QuickAccessSettingsTab({
                         <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-primary/20 text-primary">
                             {tempSelectedSlugs.length} / {MAX_SLOTS}
                         </span>
+                        {hasUnsavedQuickAccess && (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-400">
+                                {t('settings.quickAccess.unsavedBadge', { defaultValue: 'Chưa lưu' })}
+                            </span>
+                        )}
                     </div>
 
-                    <Button
-                        size="sm"
-                        onClick={onSaveQuickAccess}
-                        className="bg-primary hover:bg-primary-hover text-white font-bold shadow-md shadow-primary/25"
-                    >
-                        {t('common.saveChanges', { defaultValue: 'Lưu thay đổi' })}
-                    </Button>
+                    <div className="flex items-center gap-2">
+                        {hasUnsavedQuickAccess && (
+                            <Button
+                                type="button"
+                                size="sm"
+                                variant="secondary"
+                                disabled={isSavingQuickAccess}
+                                onClick={onResetQuickAccess}
+                                className="bg-surface-inner hover:bg-surface-hover text-text-muted hover:text-text font-bold"
+                            >
+                                {t('common.reset', { defaultValue: 'Đặt lại' })}
+                            </Button>
+                        )}
+                        <Button
+                            type="button"
+                            size="sm"
+                            disabled={isSavingQuickAccess || !hasUnsavedQuickAccess}
+                            onClick={onSaveQuickAccess}
+                            className="bg-primary hover:bg-primary-hover text-white font-bold shadow-md shadow-primary/25"
+                        >
+                            {isSavingQuickAccess && <Loader2 className="size-3.5 animate-spin" />}
+                            <span>{t('common.saveChanges', { defaultValue: 'Lưu thay đổi' })}</span>
+                        </Button>
+                    </div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
                     {slots.map(({ index, slug, game }) => {
-                        if (game && slug) {
+                        if (slug) {
+                            const displayName = game?.name || slug.replace(/-/g, ' ');
+                            const displaySub = game
+                                ? game.tag || game.developer || t('settings.quickAccess.defaultGameLabel')
+                                : t('settings.quickAccess.defaultGameLabel');
                             return (
                                 <div
                                     key={slug}
@@ -108,27 +148,31 @@ export function QuickAccessSettingsTab({
                                         <div className="flex items-center gap-1.5">
                                             <button
                                                 type="button"
-                                                disabled={index === 0}
+                                                disabled={index === 0 || isSavingQuickAccess}
                                                 onClick={() => onMoveGame(slug, "up")}
-                                                title={t('settings.quickAccess.moveLeft', { defaultValue: 'Di chuyển sang trái' })}
-                                                className="size-7 rounded-lg bg-surface hover:bg-surface-hover disabled:opacity-20 cursor-pointer flex items-center justify-center text-text-muted hover:text-text transition-colors shadow-xs"
+                                                title={t('settings.quickAccess.moveLeft', { defaultValue: 'Di chuyển lên / sang trái' })}
+                                                aria-label={t('settings.quickAccess.moveLeft', { defaultValue: 'Di chuyển lên / sang trái' })}
+                                                className="size-7 rounded-lg bg-surface hover:bg-surface-hover disabled:opacity-20 disabled:cursor-not-allowed cursor-pointer flex items-center justify-center text-text-muted hover:text-text transition-colors shadow-xs"
                                             >
                                                 <ArrowLeft className="size-3.5" />
                                             </button>
                                             <button
                                                 type="button"
-                                                disabled={index === tempSelectedSlugs.length - 1}
+                                                disabled={index === tempSelectedSlugs.length - 1 || isSavingQuickAccess}
                                                 onClick={() => onMoveGame(slug, "down")}
-                                                title={t('settings.quickAccess.moveRight', { defaultValue: 'Di chuyển sang phải' })}
-                                                className="size-7 rounded-lg bg-surface hover:bg-surface-hover disabled:opacity-20 cursor-pointer flex items-center justify-center text-text-muted hover:text-text transition-colors shadow-xs"
+                                                title={t('settings.quickAccess.moveRight', { defaultValue: 'Di chuyển xuống / sang phải' })}
+                                                aria-label={t('settings.quickAccess.moveRight', { defaultValue: 'Di chuyển xuống / sang phải' })}
+                                                className="size-7 rounded-lg bg-surface hover:bg-surface-hover disabled:opacity-20 disabled:cursor-not-allowed cursor-pointer flex items-center justify-center text-text-muted hover:text-text transition-colors shadow-xs"
                                             >
                                                 <ArrowRight className="size-3.5" />
                                             </button>
                                             <button
                                                 type="button"
+                                                disabled={isSavingQuickAccess}
                                                 onClick={() => onRemoveSlug(slug)}
                                                 title={t('settings.quickAccess.removeShortcut', { defaultValue: 'Gỡ khỏi lối tắt' })}
-                                                className="size-7 rounded-lg bg-rose-500/10 hover:bg-rose-500 text-rose-400 hover:text-white transition-colors cursor-pointer flex items-center justify-center shadow-xs"
+                                                aria-label={t('settings.quickAccess.removeShortcut', { defaultValue: 'Gỡ khỏi lối tắt' })}
+                                                className="size-7 rounded-lg bg-rose-500/10 hover:bg-rose-500 disabled:opacity-30 disabled:cursor-not-allowed text-rose-400 hover:text-white transition-colors cursor-pointer flex items-center justify-center shadow-xs"
                                             >
                                                 <Trash2 className="size-3.5" />
                                             </button>
@@ -136,17 +180,23 @@ export function QuickAccessSettingsTab({
                                     </div>
 
                                     <div className="flex items-center gap-3 min-w-0 pt-1">
-                                        <img
-                                            src={game.logoUrl || game.bannerUrl}
-                                            alt={game.name}
-                                            className="size-11 rounded-xl object-cover shrink-0 shadow-xs"
-                                        />
+                                        {game && (game.logoUrl || game.bannerUrl) ? (
+                                            <img
+                                                src={game.logoUrl || game.bannerUrl}
+                                                alt={displayName}
+                                                className="size-11 rounded-xl object-cover shrink-0 shadow-xs"
+                                            />
+                                        ) : (
+                                            <div className="size-11 rounded-xl bg-primary/15 text-primary flex items-center justify-center shrink-0 shadow-xs">
+                                                <Gamepad2 className="size-5" />
+                                            </div>
+                                        )}
                                         <div className="min-w-0 flex-1">
-                                            <div className="text-xs font-bold text-text truncate">
-                                                {game.name}
+                                            <div className="text-xs font-bold text-text truncate capitalize">
+                                                {displayName}
                                             </div>
                                             <div className="text-[11px] text-text-muted truncate mt-0.5">
-                                                {game.tag || game.developer || 'Game'}
+                                                {displaySub}
                                             </div>
                                         </div>
                                     </div>
@@ -207,7 +257,8 @@ export function QuickAccessSettingsTab({
                 ) : (
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-[380px] overflow-y-auto pr-1">
                         {filteredGames.map((game) => {
-                            const isPinned = tempSelectedSlugs.includes(game.slug);
+                            const normalizedSlug = game.slug.trim().toLowerCase();
+                            const isPinned = tempSelectedSlugs.includes(normalizedSlug);
 
                             return (
                                 <div
@@ -230,15 +281,16 @@ export function QuickAccessSettingsTab({
                                                 {game.name}
                                             </div>
                                             <div className="text-[11px] text-text-muted truncate mt-0.5">
-                                                {game.tag || game.developer || 'Game'}
+                                                {game.tag || game.developer || t('settings.quickAccess.defaultGameLabel')}
                                             </div>
                                         </div>
                                     </div>
 
                                     <Button
+                                        type="button"
                                         size="xs"
                                         variant={isPinned ? "default" : "secondary"}
-                                        disabled={!isPinned && isFull}
+                                        disabled={isSavingQuickAccess || (!isPinned && isFull)}
                                         onClick={() => onToggleSelectSlug(game.slug)}
                                         className={cn(
                                             "shrink-0 font-bold",

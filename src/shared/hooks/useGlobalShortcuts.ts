@@ -1,34 +1,49 @@
 import { useNavigate, useLocation } from "@tanstack/react-router";
-import { useHotkeys, useSequenceHotkeys } from "./useHotkeys";
+import { useHotkeys, useSequenceHotkeys, isInputElement } from "./useHotkeys";
 import { useShortcutsStore } from "../store/useShortcutsStore";
-import { useThemeStore } from "../store/useThemeStore";
+import { ENABLE_LANGUAGE_SWITCH, useThemeStore } from "../store/useThemeStore";
 import { useCreatePostModalStore } from "@/features/feed/store/useCreatePostModalStore";
 import { useNotificationStore } from "@/features/notification/store/useNotificationStore";
 import { useFeedNavigationStore } from "@/features/post/store/useFeedNavigationStore";
+import { useAuthStore } from "@/features/auth";
 import { overlayManager } from "../utils/overlayManager";
 
 export function useGlobalShortcuts() {
     const navigate = useNavigate();
     const { pathname } = useLocation();
 
+    const isBlockingModalOpen = () => (overlayManager.getTopOverlay()?.priority ?? 0) >= 90;
+
     // 1. Cheatsheet modal: \
     useHotkeys(["\\"], (e) => {
+        if (isBlockingModalOpen()) return;
         e.preventDefault();
         useShortcutsStore.getState().toggleCheatsheet();
     });
 
     // 2. Quick Search: /
     useHotkeys(["/"], (e) => {
-        e.preventDefault();
+        if ((overlayManager.getTopOverlay()?.priority ?? 0) >= 80) return;
         const searchInput = document.getElementById("global-search-input") as HTMLInputElement | null;
-        if (searchInput) {
+        if (searchInput && searchInput.offsetParent !== null) {
+            e.preventDefault();
+            e.stopPropagation();
             searchInput.focus();
             searchInput.select();
+            return;
         }
-    });
+        const mobileSearchBtn = document.getElementById("mobile-search-trigger") as HTMLButtonElement | null;
+        if (mobileSearchBtn && mobileSearchBtn.offsetParent !== null) {
+            e.preventDefault();
+            e.stopPropagation();
+            mobileSearchBtn.click();
+        }
+    }, { preventDefault: false, stopPropagation: false });
 
     // 3. Create Post: Mod + K
     useHotkeys(["Mod", "k"], (e) => {
+        const user = useAuthStore.getState().user;
+        if (!user || !user.isVerified) return;
         e.preventDefault();
         let targetCommId: string | undefined;
         if (pathname.startsWith("/community/")) {
@@ -36,33 +51,52 @@ export function useGlobalShortcuts() {
             if (parts[2]) targetCommId = parts[2];
         }
         useCreatePostModalStore.getState().openCreatePost(targetCommId);
-    }, { ignoreInput: false });
+    }, { ignoreInput: true });
 
     // 4. Toggle Dark/Light Theme: T
     useHotkeys(["t"], () => {
+        if (isBlockingModalOpen()) return;
         useThemeStore.getState().toggleTheme();
     });
 
-    // 5. Toggle Language: L
+    // 5. Toggle Language: L (temporarily disabled while defaulting to English)
     useHotkeys(["l"], () => {
+        if (!ENABLE_LANGUAGE_SWITCH || isBlockingModalOpen()) return;
         useThemeStore.getState().toggleLanguage();
     });
 
     // 6. Mark all notifications as read: Shift + M
     useHotkeys(["Shift", "m"], () => {
+        if (isBlockingModalOpen()) return;
         useNotificationStore.getState().markAllAsRead();
     });
 
     // 7. Global Esc Handler: LIFO overlay stack manager
     useHotkeys(["Escape"], (e) => {
+        const top = overlayManager.getTopOverlay();
+        const topPriority = top?.priority ?? 0;
+
+        if (isInputElement(e.target)) {
+            if (top && topPriority >= 50) {
+                const handled = overlayManager.handleEscape();
+                if (handled) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                }
+            } else if (e.target instanceof HTMLElement) {
+                e.target.blur();
+            }
+            return;
+        }
+
         const handled = overlayManager.handleEscape();
         if (handled) {
             e.preventDefault();
             e.stopPropagation();
         }
-    }, { ignoreInput: false });
+    }, { ignoreInput: false, preventDefault: false });
 
-    // 8. Go-To sequences: G then [F, C, S, G, E, P, B, N, A]
+    // 8. Go-To sequences: G then [F, C, G, P, N, A]
     useSequenceHotkeys("g", {
         f: () => {
             navigate({ to: "/" });
@@ -76,48 +110,55 @@ export function useGlobalShortcuts() {
         p: () => {
             navigate({ to: "/profile/$userId", params: { userId: "me" } });
         },
-        b: () => {
-            navigate({ to: "/bookmark" });
-        },
         n: () => {
             useNotificationStore.getState().toggleOpen?.();
         },
         a: () => {
             navigate({ to: "/settings", search: { tab: "account" } });
         },
-    }, 600);
+    }, 600, () => !isBlockingModalOpen());
+
+    const isModalOpen = () => (overlayManager.getTopOverlay()?.priority ?? 0) >= 50;
+    const isDetailRoute =
+        pathname.startsWith("/post/") ||
+        (pathname.startsWith("/game/") && pathname !== "/game");
+    const hasVisibleFocusedPost = () => {
+        const focusedId = useFeedNavigationStore.getState().focusedPostId;
+        if (focusedId === null || typeof document === "undefined") return false;
+        return Boolean(document.getElementById(`post-article-${focusedId}`));
+    };
 
     // 9. Feed & Post keyboard shortcuts:
     // J / K : Next / Prev post
     useHotkeys(["j"], () => {
+        if (isModalOpen() || isDetailRoute) return;
         useFeedNavigationStore.getState().focusNext();
     });
     useHotkeys(["k"], () => {
+        if (isModalOpen() || isDetailRoute) return;
         useFeedNavigationStore.getState().focusPrev();
     });
 
-    // A / Z or ArrowUp / ArrowDown: Upvote / Downvote focused post
+    // A / Z: Upvote / Downvote focused post (leave ArrowUp / ArrowDown free for normal scrolling)
     useHotkeys(["a"], () => {
-        useFeedNavigationStore.getState().triggerUpvote();
-    });
-    useHotkeys(["ArrowUp"], () => {
+        if (isModalOpen() || !hasVisibleFocusedPost()) return;
         useFeedNavigationStore.getState().triggerUpvote();
     });
 
     useHotkeys(["z"], () => {
-        useFeedNavigationStore.getState().triggerDownvote();
-    });
-    useHotkeys(["ArrowDown"], () => {
+        if (isModalOpen() || !hasVisibleFocusedPost()) return;
         useFeedNavigationStore.getState().triggerDownvote();
     });
 
     // P: Pin / Unpin focused post (if author or admin)
     useHotkeys(["p"], () => {
+        if (isModalOpen() || !hasVisibleFocusedPost()) return;
         useFeedNavigationStore.getState().triggerPin();
     });
 
     // B: Bookmark focused post
     useHotkeys(["b"], () => {
+        if (isModalOpen() || !hasVisibleFocusedPost()) return;
         useFeedNavigationStore.getState().triggerBookmark();
     });
 }

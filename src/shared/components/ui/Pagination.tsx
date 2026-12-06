@@ -1,6 +1,6 @@
 import React from 'react';
-import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faArrowLeft, faArrowRight } from '@fortawesome/free-solid-svg-icons';
+import { AppIcon as FontAwesomeIcon } from "@/shared/components/ui/Icon";
+import { ArrowLeft as faArrowLeft, ArrowRight as faArrowRight } from "@phosphor-icons/react";
 import { useTranslation } from '@/shared/hooks/useTranslate';
 
 interface PaginationProps {
@@ -65,15 +65,19 @@ export const Pagination: React.FC<PaginationProps> = ({
         return pages;
     };
 
-    const startItem = itemsPerPage && totalItems ? (currentPage - 1) * itemsPerPage + 1 : undefined;
-    const endItem = itemsPerPage && totalItems ? Math.min(currentPage * itemsPerPage, totalItems) : undefined;
+    const isOutOfRange = currentPage > totalPages;
+    const startItem = !isOutOfRange && itemsPerPage && totalItems ? (currentPage - 1) * itemsPerPage + 1 : undefined;
+    const endItem = !isOutOfRange && itemsPerPage && totalItems ? Math.min(currentPage * itemsPerPage, totalItems) : undefined;
 
     return (
         <div className={`flex flex-col sm:flex-row items-center justify-between gap-3 pt-6 border-t border-divider-primary select-none ${className}`}>
             {/* Info Summary */}
             {showSummary && totalItems !== undefined && startItem !== undefined && endItem !== undefined ? (
                 <div className="text-xs text-text-muted font-mono font-medium">
-                    Showing <span className="text-text font-bold">{startItem}–{endItem}</span> of <span className="text-text font-bold">{totalItems}</span>
+                    {t('pagination.showingPrefix')}{" "}
+                    <span className="text-text font-bold">{startItem}–{endItem}</span>{" "}
+                    {t('pagination.showingOf')}{" "}
+                    <span className="text-text font-bold">{totalItems}</span>
                 </div>
             ) : (
                 <div className="text-xs text-text-muted font-mono font-medium">
@@ -87,11 +91,11 @@ export const Pagination: React.FC<PaginationProps> = ({
                 <button
                     type="button"
                     onClick={() => onPageChange(currentPage - 1)}
-                    disabled={currentPage === 1}
+                    disabled={currentPage <= 1}
                     className="px-2.5 py-1.5 rounded-[4px] flex items-center gap-1.5 text-xs font-bold text-text-muted hover:text-text hover:bg-surface-hover/70 disabled:opacity-30 disabled:pointer-events-none transition-colors cursor-pointer"
                 >
                     <FontAwesomeIcon icon={faArrowLeft} className="text-[10px]" />
-                    <span>Previous</span>
+                    <span>{t('common.prev')}</span>
                 </button>
 
                 {/* Number Buttons */}
@@ -111,11 +115,13 @@ export const Pagination: React.FC<PaginationProps> = ({
                             <button
                                 key={`page-${p}`}
                                 type="button"
+                                disabled={isCurrent}
+                                aria-current={isCurrent ? 'page' : undefined}
                                 onClick={() => onPageChange(p)}
-                                className={`w-7 h-7 rounded-[4px] text-xs font-bold transition-colors cursor-pointer flex items-center justify-center font-mono ${
+                                className={`w-7 h-7 rounded-[4px] text-xs font-bold transition-colors flex items-center justify-center font-mono ${
                                     isCurrent
-                                        ? 'bg-primary text-white font-black'
-                                        : 'text-text-muted hover:text-text hover:bg-surface-hover/70'
+                                        ? 'bg-primary text-white font-black cursor-default'
+                                        : 'text-text-muted hover:text-text hover:bg-surface-hover/70 cursor-pointer'
                                 }`}
                             >
                                 {p}
@@ -128,10 +134,10 @@ export const Pagination: React.FC<PaginationProps> = ({
                 <button
                     type="button"
                     onClick={() => onPageChange(currentPage + 1)}
-                    disabled={currentPage === totalPages}
+                    disabled={currentPage >= totalPages}
                     className="px-2.5 py-1.5 rounded-[4px] flex items-center gap-1.5 text-xs font-bold text-text-muted hover:text-text hover:bg-surface-hover/70 disabled:opacity-30 disabled:pointer-events-none transition-colors cursor-pointer"
                 >
-                    <span>Next</span>
+                    <span>{t('common.next')}</span>
                     <FontAwesomeIcon icon={faArrowRight} className="text-[10px]" />
                 </button>
             </div>

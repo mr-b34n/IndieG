@@ -1,4 +1,5 @@
-import { faCompass, faFire, faLayerGroup } from "@fortawesome/free-solid-svg-icons";
+import { Compass as faCompass, Fire as faFire, Stack as faLayerGroup } from "@phosphor-icons/react";
+import { translate } from "@/shared/hooks/useTranslate";
 import { type CommunityData, type CommunityTabKey } from "./types";
 
 export const TAG_CLASSES = [
@@ -13,9 +14,9 @@ export const BANNER_GRADIENTS = [
 ];
 
 export const COMMUNITY_TABS: { key: CommunityTabKey; label: string; icon: typeof faCompass }[] = [
-    { key: "discover", label: "Khám phá", icon: faCompass },
-    { key: "trending", label: "Thịnh hành", icon: faFire },
-    { key: "joined", label: "Đã tham gia", icon: faLayerGroup },
+    { key: "discover", get label() { return translate("community.tabDiscover"); }, icon: faCompass },
+    { key: "trending", get label() { return translate("community.tabTrending"); }, icon: faFire },
+    { key: "joined", get label() { return translate("community.tabJoined"); }, icon: faLayerGroup },
 ];
 
 export const INITIAL_COMMUNITIES: CommunityData[] = [];

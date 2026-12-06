@@ -1,107 +1,52 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { AppIcon } from "@/shared/components/ui/Icon";
 import {
-    faGamepad,
-    faPlus,
-    faTrash,
-    faSpinner,
-    faXmark,
-    faClock,
-    faMedal,
-    faSortDown,
-    faChevronRight,
-    faStar,
-} from "@fortawesome/free-solid-svg-icons";
+    GameController,
+    Plus,
+    Trash,
+    Clock,
+    CaretRight,
+    Star,
+    PencilSimple,
+    Check,
+    X,
+    CircleNotch,
+} from "@phosphor-icons/react";
+import type { CreateLibraryGameDto, LibraryGameDto } from "@/shared/api/types";
+import { mapGameDtoToGameData } from "@/shared/api/types";
+import { useGamesQuery } from "@/shared/api/useQueries";
+import {
+    LibraryGameModal,
+    extractGamesList,
+    slugifyGameName,
+    type GameData,
+} from "@/features/game";
 import type { LibraryGame } from "../../types";
 import { useTranslation, type TranslateFn } from "@/shared/hooks/useTranslate";
 
 interface GamesTabProps {
     games?: LibraryGame[];
+    rawLibraryGames?: LibraryGameDto[];
     isLoading?: boolean;
     isOwnProfile?: boolean;
+    onSaveGame?: (payload: { id?: string; dto: CreateLibraryGameDto }) => Promise<void>;
     onAddGame?: (game: { name: string; hours?: number; rank?: string; logo?: string }) => Promise<void> | void;
     onDeleteGame?: (id: string | number) => Promise<void> | void;
+    deletingGameId?: string | null;
     isSubmitting?: boolean;
     t?: TranslateFn;
 }
 
-const DEFAULT_GAMES: any[] = [
-    {
-        id: "1",
-        name: "Elden Ring",
-        logo: "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1245620/capsule_616x353.jpg",
-        banner: "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1245620/library_hero.jpg",
-        completion: 100,
-        achievements: { current: 42, total: 42 },
-        difficulty: "Very Hard",
-        isFeatured: true,
-        hours: 342,
-    },
-    {
-        id: "2",
-        name: "Sekiro: Shadows Die Twice",
-        logo: "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/814380/capsule_616x353.jpg",
-        banner: "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/814380/library_hero.jpg",
-        completion: 100,
-        hours: 120,
-    },
-    {
-        id: "3",
-        name: "Dark Souls III",
-        logo: "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/374320/capsule_616x353.jpg",
-        banner: "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/374320/library_hero.jpg",
-        completion: 100,
-        hours: 155,
-    },
-    {
-        id: "4",
-        name: "Ghost of Tsushima",
-        logo: "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/2215430/capsule_616x353.jpg",
-        banner: "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/2215430/library_hero.jpg",
-        completion: 100,
-        hours: 80,
-    },
-    {
-        id: "5",
-        name: "Cyberpunk 2077",
-        logo: "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1091500/capsule_616x353.jpg",
-        banner: "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1091500/library_hero.jpg",
-        completion: 95,
-        hours: 140,
-    },
-    {
-        id: "6",
-        name: "Hades",
-        logo: "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1145360/capsule_616x353.jpg",
-        banner: "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1145360/library_hero.jpg",
-        completion: 90,
-        hours: 95,
-    },
-    {
-        id: "7",
-        name: "Hollow Knight",
-        logo: "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/367520/capsule_616x353.jpg",
-        banner: "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/367520/library_hero.jpg",
-        completion: 85,
-        hours: 60,
-    },
-    {
-        id: "8",
-        name: "Returnal",
-        logo: "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1649240/capsule_616x353.jpg",
-        banner: "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1649240/library_hero.jpg",
-        completion: 80,
-        hours: 45,
-    }
-];
-
 export const GamesTab = ({
     games,
+    rawLibraryGames = [],
     isLoading = false,
     isOwnProfile = false,
+    onSaveGame,
     onAddGame,
     onDeleteGame,
+    deletingGameId = null,
     isSubmitting = false,
     t: propT,
 }: GamesTabProps) => {
@@ -109,198 +54,406 @@ export const GamesTab = ({
     const t = propT || hookT;
     const navigate = useNavigate();
 
-    const handleNavigateToGame = (name?: string) => {
-        if (!name) return;
-        const slug = name
-            .toLowerCase()
-            .trim()
-            .replace(/[^a-z0-9]+/g, "-")
-            .replace(/^-+|-+$/g, "");
-        navigate({ to: "/game/$gameSlug", params: { gameSlug: slug } });
+    const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+    const [editingEntry, setEditingEntry] = useState<LibraryGameDto | null>(null);
+    const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+    const { data: apiGamesData } = useGamesQuery(
+        { limit: 50 },
+        { enabled: isOwnProfile && isAddModalOpen }
+    );
+
+    const catalogGames = useMemo<GameData[]>(() => {
+        return extractGamesList(apiGamesData).map((item) => mapGameDtoToGameData(item));
+    }, [apiGamesData]);
+
+    const handleNavigateToGame = (game: LibraryGame) => {
+        const targetSlug =
+            game.slug ||
+            (game.gameAppid ? String(game.gameAppid).trim() : "") ||
+            slugifyGameName(game.name);
+        navigate({ to: "/game/$gameSlug", params: { gameSlug: targetSlug } });
     };
 
-    const displayGames = games && games.length > 0 ? games : DEFAULT_GAMES;
+    const handleOpenAddModal = () => {
+        setEditingEntry(null);
+        setIsAddModalOpen(true);
+    };
 
+    const handleOpenEditModal = (gameId?: string | number) => {
+        if (gameId === undefined) return;
+        const found = rawLibraryGames.find((entry) => entry.id === String(gameId)) || null;
+        if (!found) return;
+        setEditingEntry(found);
+        setIsAddModalOpen(true);
+    };
+
+    const handleCloseAddModal = () => {
+        setIsAddModalOpen(false);
+        setEditingEntry(null);
+    };
+
+    const handleSaveModal = async (payload: { id?: string; dto: CreateLibraryGameDto }) => {
+        if (onSaveGame) {
+            await onSaveGame(payload);
+            return;
+        }
+        if (onAddGame && !payload.id) {
+            await onAddGame({
+                name: payload.dto.name,
+                hours: payload.dto.hours,
+                rank: payload.dto.rank,
+                logo: payload.dto.logo,
+            });
+        }
+    };
+
+    const displayGames = games && games.length > 0 ? games : [];
     const featuredGame = displayGames.find((g) => g.isFeatured) || displayGames[0];
-    const otherGames = displayGames.filter(g => g.id !== featuredGame.id);
-    
-    const fGame = {
-        ...featuredGame,
-        completion: featuredGame.completion ?? 100,
-        difficulty: featuredGame.difficulty ?? "Very Hard",
-        achievements: featuredGame.achievements ?? { current: 42, total: 42 },
-        banner: featuredGame.banner ?? featuredGame.logo,
-        hours: featuredGame.hours ?? 100,
-    };
-
-    if (isLoading) {
-        return (
-            <div className="w-full bg-[#090b0f] rounded-[16px] p-16 text-center flex flex-col items-center justify-center gap-4">
-                <FontAwesomeIcon icon={faSpinner} className="animate-spin text-3xl text-[#0066FF]" />
-                <p className="text-sm font-medium text-[#8B949E]">Loading Library...</p>
-            </div>
-        );
-    }
+    const otherGames = featuredGame ? displayGames.filter((g) => g.id !== featuredGame.id) : [];
+    const masteredCount = displayGames.filter(
+        (g) => (g.completion ?? 0) === 100 || (g.rank || "").toLowerCase().includes("master")
+    ).length;
 
     return (
-        <div className="flex flex-col gap-8 w-full animate-fade-in bg-[#090b0f] text-[#E6EED6] font-sans p-2 sm:p-6 rounded-[16px] shadow-2xl">
-            {/* Header */}
-            <div className="flex items-center justify-between pb-2">
-                <div className="flex flex-col">
-                    <h3 className="text-xl font-black tracking-tight text-white uppercase">
-                        LIBRARY
-                    </h3>
-                    <p className="text-xs text-[#8B949E] font-medium">Showcasing top achievements</p>
-                </div>
-                <div className="flex items-center gap-4">
-                    <div className="flex flex-col items-end">
-                        <span className="text-xl font-black text-white leading-none">12</span>
-                        <span className="text-[10px] font-bold text-[#FFC107] uppercase tracking-wider">Mastered</span>
+        <div className="flex flex-col gap-5 w-full animate-fade-in">
+            {isLoading ? (
+                <div className="bg-surface rounded-2xl p-6 flex flex-col gap-4">
+                    <div className="h-56 w-full rounded-2xl skeleton-fb" />
+                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3.5">
+                        {[1, 2, 3, 4].map((i) => (
+                            <div key={i} className="aspect-[2/3] rounded-xl skeleton-fb" />
+                        ))}
                     </div>
-                    <div className="h-8 w-px bg-[#1e2329]" />
-                    <button className="flex items-center gap-2 text-sm font-semibold text-[#8B949E] hover:text-white px-4 py-2 rounded-[8px] bg-[#161b22] hover:bg-[#1e2329] cursor-pointer transition-all duration-200">
-                        Sort by: Completion % <FontAwesomeIcon icon={faSortDown} className="-mt-1" />
-                    </button>
                 </div>
-            </div>
-
-            {/* Featured Hero */}
-            <div className="w-full rounded-[20px] overflow-hidden relative shadow-[0_10px_30px_rgba(0,0,0,0.5)] group min-h-[340px] flex transition-colors duration-300">
-                <div className="absolute inset-0 z-0">
-                    <img 
-                        src={fGame.banner} 
-                        alt="Banner" 
-                        className="w-full h-full object-cover scale-100 group-hover:scale-105 transition-transform duration-[1.5s] ease-out opacity-40 mix-blend-screen" 
-                    />
-                    <div className="absolute inset-0 bg-gradient-to-r from-[#090b0f] via-[#090b0f]/90 to-transparent" />
-                    <div className="absolute inset-0 bg-gradient-to-t from-[#090b0f] via-transparent to-transparent opacity-90" />
-                </div>
-                
-                <div className="relative z-10 p-8 flex flex-col md:flex-row items-start md:items-end justify-between gap-8 w-full">
-                    <div className="flex flex-col md:flex-row items-start md:items-center gap-8">
-                        <div className="relative shrink-0">
-                            <img
-                                src={fGame.logo}
-                                alt={fGame.name}
-                                className="w-32 h-32 md:w-44 md:h-44 rounded-[16px] object-cover shadow-[0_10px_25px_rgba(0,0,0,0.8)] border border-white/5"
-                            />
-                            <div className="absolute -bottom-3 -right-3 w-12 h-12 bg-[#090b0f] rounded-full flex items-center justify-center shadow-[0_0_15px_rgba(0,0,0,0.5)]">
-                                <FontAwesomeIcon icon={faStar} className="text-[#FFC107] text-xl drop-shadow-[0_0_8px_rgba(255,193,7,0.8)]" />
-                            </div>
-                        </div>
-                        
-                        <div className="flex flex-col gap-3">
-                            <div className="flex items-center gap-3">
-                                <h4 className="font-black text-white text-3xl md:text-4xl tracking-tight drop-shadow-md">{fGame.name}</h4>
-                                <span className="px-2.5 py-1 rounded-[6px] bg-[#FFC107]/10 text-[#FFC107] text-[10px] font-black tracking-widest uppercase shadow-[0_0_15px_rgba(255,193,7,0.15)] backdrop-blur-md">
-                                    MASTERED
-                                </span>
-                            </div>
-                            
-                            <div className="flex flex-wrap items-center gap-4 text-sm font-semibold text-[#8B949E]">
-                                <div className="flex items-center gap-2 bg-[#161b22]/80 backdrop-blur-md px-3 py-1.5 rounded-[8px]">
-                                    <FontAwesomeIcon icon={faClock} className="text-[#0066FF]" />
-                                    <span className="text-white">{fGame.hours} Hours</span>
-                                </div>
-                                <div className="flex items-center gap-2 bg-[#161b22]/80 backdrop-blur-md px-3 py-1.5 rounded-[8px]">
-                                    <span className="text-[#8B949E]">Difficulty:</span>
-                                    <span className="text-[#ef4444] drop-shadow-[0_0_5px_rgba(239,68,68,0.5)]">{fGame.difficulty}</span>
-                                </div>
-                            </div>
-
-                            <div className="mt-4 flex flex-col gap-2 w-full max-w-sm bg-[#161b22]/80 backdrop-blur-md p-4 rounded-[12px]">
-                                <div className="flex justify-between text-xs font-bold text-[#8B949E]">
-                                    <span className="uppercase tracking-wider">Achievements Progress</span>
-                                    <span className="text-[#FFC107]">{fGame.achievements.current} / {fGame.achievements.total}</span>
-                                </div>
-                                <div className="h-2 w-full bg-[#090b0f] rounded-full overflow-hidden inset-shadow-sm">
-                                    <div className="h-full bg-gradient-to-r from-[#FFC107] to-[#FF9800] rounded-full shadow-[0_0_10px_rgba(255,193,7,0.6)] relative">
-                                        <div className="absolute inset-0 bg-white/20" />
-                                    </div>
-                                </div>
-                                <div className="flex justify-end text-[10px] font-black text-[#FFC107] mt-0.5">
-                                    {fGame.completion}% COMPLETED
-                                </div>
-                            </div>
-                        </div>
+            ) : displayGames.length === 0 ? (
+                <div className="w-full bg-surface rounded-2xl p-12 text-center flex flex-col items-center justify-center gap-3">
+                    <div className="w-14 h-14 rounded-2xl bg-surface-inner flex items-center justify-center text-text-faint text-2xl">
+                        <AppIcon icon={GameController} />
                     </div>
-
-                    <div className="shrink-0 self-start md:self-end">
+                    <h4 className="text-base font-bold text-text">
+                        {t("profile.empty.gamesTitle", { defaultValue: "Thư viện trống" })}
+                    </h4>
+                    <p className="text-xs text-text-muted max-w-sm leading-relaxed">
+                        {isOwnProfile
+                            ? t("profile.empty.gamesDesc", { defaultValue: "Chưa có tựa game nào trong thư viện của bạn." })
+                            : t("profile.empty.gamesDescOther", { defaultValue: "Người dùng này chưa thêm game vào thư viện." })}
+                    </p>
+                    {isOwnProfile && (onSaveGame || onAddGame) && (
                         <button
                             type="button"
-                            onClick={() => handleNavigateToGame(fGame.name)}
-                            className="group flex items-center gap-2 px-6 py-3 rounded-[10px] bg-white text-black hover:bg-[#e0e0e0] font-bold transition-all duration-300 shadow-[0_5px_15px_rgba(255,255,255,0.15)] cursor-pointer active:scale-95"
+                            onClick={handleOpenAddModal}
+                            className="mt-1 inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-primary hover:bg-primary-hover text-white text-xs font-bold transition-colors cursor-pointer"
                         >
-                            <span>View Game Hub</span>
-                            <FontAwesomeIcon icon={faChevronRight} className="text-xs group-hover:translate-x-1 transition-transform" />
+                            <AppIcon icon={Plus} />
+                            <span>{t("profile.addGameBtn", { defaultValue: "Thêm game vào thư viện" })}</span>
                         </button>
-                    </div>
+                    )}
                 </div>
-            </div>
+            ) : (
+                <div className="flex flex-col gap-5 bg-surface rounded-2xl p-5 sm:p-6">
+                    {/* Header */}
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex flex-col">
+                            <h3 className="text-base font-bold text-text">
+                                {t("profile.libraryHeader")}
+                            </h3>
+                            <p className="text-xs text-text-muted">
+                                {t("profile.librarySubtitle")}
+                            </p>
+                        </div>
 
-            {/* Game Collection Grid */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-5 mt-4">
-                {otherGames.map((game) => (
-                    <div
-                        key={game.id}
-                        onClick={() => handleNavigateToGame(game.name)}
-                        className="group flex flex-col gap-3 cursor-pointer relative"
-                    >
-                        <div className="relative aspect-[2/3] w-full rounded-[14px] overflow-hidden bg-[#161b22] transition-all duration-300 group-hover:shadow-[0_8px_25px_rgba(0,0,0,0.6)] group-hover:-translate-y-1">
-                            <img 
-                                src={game.logo || game.banner || game.coverUrl || game.iconUrl} 
-                                alt={game.name} 
-                                className="w-full h-full object-cover transition-transform duration-700 ease-out group-hover:scale-105"
-                                onError={(e) => {
-                                    const fallback = game.banner || game.coverUrl;
-                                    if (fallback && e.currentTarget.src !== fallback) {
-                                        e.currentTarget.src = fallback;
-                                    }
-                                }}
-                            />
-                            {/* Gradient Overlay */}
-                            <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/30 to-transparent opacity-80 group-hover:opacity-100 transition-opacity duration-300" />
-                            
-                            {/* Hover Action */}
-                            <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-300">
-                                <div className="w-12 h-12 rounded-full bg-white/10 backdrop-blur-md border border-white/20 flex items-center justify-center text-white scale-75 group-hover:scale-100 transition-transform duration-300 ease-out">
-                                    <FontAwesomeIcon icon={faPlus} className="text-lg" />
-                                </div>
+                        <div className="flex items-center gap-4 tabular-nums">
+                            <div className="flex flex-col items-end">
+                                <span className="text-base font-extrabold text-text leading-none">{masteredCount}</span>
+                                <span className="text-[11px] font-medium text-gold-400">{t("profile.masteredLabel")}</span>
                             </div>
-
-                            {/* Info at bottom of card */}
-                            <div className="absolute bottom-0 left-0 right-0 p-3 flex flex-col gap-1.5 transform translate-y-2 group-hover:translate-y-0 transition-transform duration-300">
-                                <h4 className="font-bold text-sm text-white truncate drop-shadow-md leading-tight">
-                                    {game.name}
-                                </h4>
-                                <div className="flex items-center justify-between text-[11px] font-semibold text-[#8B949E]">
-                                    <span>{game.hours}h</span>
-                                    <span className={game.completion === 100 ? "text-[#FFC107]" : "text-[#0066FF]"}>
-                                        {game.completion}%
-                                    </span>
-                                </div>
-                                <div className="h-1 w-full bg-black/50 rounded-full overflow-hidden mt-0.5">
-                                    <div 
-                                        className={`h-full rounded-full transition-all duration-1000 ease-out w-0 group-hover:w-full ${
-                                            game.completion === 100 
-                                            ? 'bg-gradient-to-r from-[#FFC107] to-[#FF9800] shadow-[0_0_5px_rgba(255,193,7,0.5)]' 
-                                            : 'bg-gradient-to-r from-[#0066FF] to-[#00A3FF]'
-                                        }`}
-                                        style={{ width: `${game.completion}%` }}
-                                    />
-                                </div>
+                            <div className="h-6 w-px bg-border-subtle" />
+                            <div className="flex flex-col items-end">
+                                <span className="text-base font-extrabold text-text leading-none">{displayGames.length}</span>
+                                <span className="text-[11px] font-medium text-text-muted">{t("profile.totalLabel")}</span>
                             </div>
-                            
-                            {/* Top Badge for Mastered */}
-                            {game.completion === 100 && (
-                                <div className="absolute top-2 right-2 w-6 h-6 rounded-full bg-[#090b0f]/80 backdrop-blur-sm flex items-center justify-center shadow-lg">
-                                    <FontAwesomeIcon icon={faStar} className="text-[#FFC107] text-[10px]" />
-                                </div>
+                            {isOwnProfile && (onSaveGame || onAddGame) && (
+                                <button
+                                    type="button"
+                                    onClick={handleOpenAddModal}
+                                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-primary hover:bg-primary-hover text-white text-xs font-bold transition-colors cursor-pointer"
+                                >
+                                    <AppIcon icon={Plus} className="text-xs" />
+                                    <span className="hidden sm:inline">{t("profile.addGameBtn")}</span>
+                                </button>
                             )}
                         </div>
                     </div>
-                ))}
-            </div>
+
+                    {/* Featured Game Atmospheric Strip */}
+                    {featuredGame && (
+                        <div className="w-full rounded-2xl overflow-hidden relative group min-h-[240px] sm:min-h-[268px] flex bg-surface-inner">
+                            <div className="absolute inset-0 z-0">
+                                {(featuredGame.banner || featuredGame.logo) && (
+                                    <img
+                                        src={featuredGame.banner || featuredGame.logo}
+                                        alt={t("profile.bannerAlt")}
+                                        className="w-full h-full object-cover scale-100 group-hover:scale-105 transition-transform duration-700 ease-out opacity-30"
+                                        onError={(e) => {
+                                            (e.currentTarget as HTMLImageElement).style.display = "none";
+                                        }}
+                                    />
+                                )}
+                                <div className="absolute inset-0 bg-gradient-to-r from-surface-inner via-surface-inner/85 to-transparent" />
+                                <div className="absolute inset-0 bg-gradient-to-t from-surface-inner via-transparent to-transparent" />
+                            </div>
+
+                            <div className="relative z-10 p-5 sm:p-6 flex flex-col md:flex-row items-start md:items-end justify-between gap-5 w-full">
+                                <div className="flex flex-col sm:flex-row items-start sm:items-center gap-5">
+                                    <div className="relative shrink-0">
+                                        <img
+                                            src={featuredGame.logo}
+                                            alt={featuredGame.name}
+                                            className="w-24 h-24 sm:w-28 sm:h-28 rounded-2xl object-cover shadow-lg bg-surface"
+                                            onError={(e) => {
+                                                (e.currentTarget as HTMLImageElement).src =
+                                                    "https://api.dicebear.com/7.x/identicon/svg?seed=game";
+                                            }}
+                                        />
+                                        {(featuredGame.completion === 100 || (featuredGame.rank || "").toLowerCase().includes("master")) && (
+                                            <div className="absolute -bottom-2 -right-2 w-7 h-7 bg-surface rounded-full flex items-center justify-center shadow-md">
+                                                <AppIcon icon={Star} className="text-gold-400 text-xs" />
+                                            </div>
+                                        )}
+                                    </div>
+
+                                    <div className="flex flex-col gap-2">
+                                        <div className="flex items-center gap-2 flex-wrap">
+                                            <h4 className="font-extrabold text-text text-xl sm:text-2xl tracking-tight">
+                                                {featuredGame.name}
+                                            </h4>
+                                            {featuredGame.rank && (
+                                                <span className="px-2.5 py-0.5 rounded-full bg-primary-soft text-primary text-[11px] font-bold">
+                                                    {featuredGame.rank}
+                                                </span>
+                                            )}
+                                        </div>
+
+                                        <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-text-muted tabular-nums">
+                                            <div className="flex items-center gap-1.5 bg-surface px-2.5 py-1 rounded-xl">
+                                                <AppIcon icon={Clock} className="text-primary text-xs" />
+                                                <span className="text-text">
+                                                    {t("profile.hoursPlayedShort", { hours: featuredGame.hours ?? 0 })}
+                                                </span>
+                                            </div>
+                                            {featuredGame.difficulty && (
+                                                <div className="flex items-center gap-1.5 bg-surface px-2.5 py-1 rounded-xl">
+                                                    <span>{t("profile.difficultyLabel")}</span>
+                                                    <span className="text-accent-400 font-bold">{featuredGame.difficulty}</span>
+                                                </div>
+                                            )}
+                                        </div>
+
+                                        {featuredGame.achievements && (
+                                            <div className="mt-1 flex flex-col gap-1.5 w-full max-w-xs bg-surface p-3 rounded-xl tabular-nums">
+                                                <div className="flex justify-between text-[11px] font-semibold text-text-muted">
+                                                    <span>{t("profile.achievementProgressLabel")}</span>
+                                                    <span className="text-gold-400 font-bold">
+                                                        {typeof featuredGame.achievements === "object"
+                                                            ? `${featuredGame.achievements.current} / ${featuredGame.achievements.total}`
+                                                            : featuredGame.achievements}
+                                                    </span>
+                                                </div>
+                                                <div className="h-1.5 w-full bg-surface-inner rounded-full overflow-hidden">
+                                                    <div
+                                                        className="h-full bg-primary rounded-full"
+                                                        style={{ width: `${featuredGame.completion ?? 100}%` }}
+                                                    />
+                                                </div>
+                                            </div>
+                                        )}
+                                    </div>
+                                </div>
+
+                                <div className="shrink-0 self-start md:self-end flex items-center gap-2">
+                                    <button
+                                        type="button"
+                                        onClick={() => handleNavigateToGame(featuredGame)}
+                                        className="group flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary hover:bg-primary-hover text-white font-bold text-xs transition-colors cursor-pointer active:scale-95"
+                                    >
+                                        <span>{t("profile.gameHubBtn")}</span>
+                                        <AppIcon
+                                            icon={CaretRight}
+                                            className="text-xs group-hover:translate-x-0.5 transition-transform"
+                                        />
+                                    </button>
+                                    {isOwnProfile && onSaveGame && featuredGame.id !== undefined && (
+                                        <button
+                                            type="button"
+                                            onClick={() => handleOpenEditModal(featuredGame.id)}
+                                            title={t("game.myGames.editEntry")}
+                                            className="p-2 rounded-xl bg-surface hover:bg-surface-hover text-text-muted hover:text-text transition-colors cursor-pointer text-xs"
+                                        >
+                                            <AppIcon icon={PencilSimple} />
+                                        </button>
+                                    )}
+                                    {isOwnProfile && onDeleteGame && featuredGame.id !== undefined && (
+                                        confirmDeleteId === String(featuredGame.id) ? (
+                                            <div className="flex items-center gap-1">
+                                                <button
+                                                    type="button"
+                                                    disabled={deletingGameId === String(featuredGame.id)}
+                                                    onClick={() => {
+                                                        const id = featuredGame.id;
+                                                        setConfirmDeleteId(null);
+                                                        if (id !== undefined) onDeleteGame(id);
+                                                    }}
+                                                    title={t("common.confirm", { defaultValue: "Xác nhận xóa" })}
+                                                    className="p-2 rounded-xl bg-accent-500 text-white hover:opacity-90 disabled:opacity-50 transition-colors cursor-pointer text-xs"
+                                                >
+                                                    <AppIcon icon={deletingGameId === String(featuredGame.id) ? CircleNotch : Check} className={deletingGameId === String(featuredGame.id) ? "animate-spin" : ""} />
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setConfirmDeleteId(null)}
+                                                    title={t("common.cancel", { defaultValue: "Hủy" })}
+                                                    className="p-2 rounded-xl bg-surface hover:bg-surface-hover text-text-muted hover:text-text transition-colors cursor-pointer text-xs"
+                                                >
+                                                    <AppIcon icon={X} />
+                                                </button>
+                                            </div>
+                                        ) : (
+                                            <button
+                                                type="button"
+                                                disabled={deletingGameId === String(featuredGame.id)}
+                                                onClick={() => setConfirmDeleteId(String(featuredGame.id))}
+                                                title={t("profile.removeFromLibrary")}
+                                                className="p-2 rounded-xl bg-surface hover:bg-accent-500/12 disabled:opacity-45 text-text-muted hover:text-accent-400 transition-colors cursor-pointer text-xs"
+                                            >
+                                                <AppIcon icon={deletingGameId === String(featuredGame.id) ? CircleNotch : Trash} className={deletingGameId === String(featuredGame.id) ? "animate-spin" : ""} />
+                                            </button>
+                                        )
+                                    )}
+                                </div>
+                            </div>
+                        </div>
+                    )}
+
+                    {/* Borderless Poster Grid */}
+                    {otherGames.length > 0 && (
+                        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-3.5">
+                            {otherGames.map((game) => (
+                                <div key={game.id || game.name} className="group flex flex-col gap-1.5 relative">
+                                    <div
+                                        onClick={() => handleNavigateToGame(game)}
+                                        className="relative aspect-[2/3] w-full rounded-2xl overflow-hidden bg-surface-inner cursor-pointer"
+                                    >
+                                        <img
+                                            src={game.logo || game.banner || game.coverUrl || game.iconUrl}
+                                            alt={game.name}
+                                            className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                                            onError={(e) => {
+                                                (e.currentTarget as HTMLImageElement).src =
+                                                    "https://api.dicebear.com/7.x/identicon/svg?seed=" +
+                                                    encodeURIComponent(game.name);
+                                            }}
+                                        />
+                                        <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-transparent" />
+
+                                        <div className="absolute bottom-0 inset-x-0 p-3 flex flex-col gap-0.5 tabular-nums">
+                                            <h4 className="font-bold text-xs text-white truncate leading-tight">
+                                                {game.name}
+                                            </h4>
+                                            <div className="flex items-center justify-between text-[11px] font-medium text-white/75">
+                                                <span>{t("profile.hoursShortUnit", { hours: game.hours })}</span>
+                                                {game.completion !== undefined && (
+                                                    <span className={game.completion === 100 ? "text-gold-400 font-bold" : "text-primary font-bold"}>
+                                                        {game.completion}%
+                                                    </span>
+                                                )}
+                                            </div>
+                                        </div>
+
+                                        {(game.completion === 100 || (game.rank || "").toLowerCase().includes("master")) && (
+                                            <div className="absolute top-2 right-2 w-6 h-6 rounded-full bg-black/55 backdrop-blur-xs flex items-center justify-center">
+                                                <AppIcon icon={Star} className="text-gold-400 text-[10px]" />
+                                            </div>
+                                        )}
+                                    </div>
+
+                                    {isOwnProfile && (onSaveGame || onDeleteGame) && game.id !== undefined && (
+                                        <div className="self-end flex items-center gap-1">
+                                            {onSaveGame && (
+                                                <button
+                                                    type="button"
+                                                    onClick={(e) => {
+                                                        e.stopPropagation();
+                                                        handleOpenEditModal(game.id);
+                                                    }}
+                                                    title={t("game.myGames.editEntry")}
+                                                    className="text-text-faint hover:text-text text-xs transition-colors p-1 cursor-pointer"
+                                                >
+                                                    <AppIcon icon={PencilSimple} />
+                                                </button>
+                                            )}
+                                            {onDeleteGame && (
+                                                confirmDeleteId === String(game.id) ? (
+                                                    <div className="flex items-center gap-0.5">
+                                                        <button
+                                                            type="button"
+                                                            disabled={deletingGameId === String(game.id)}
+                                                            onClick={(e) => {
+                                                                e.stopPropagation();
+                                                                setConfirmDeleteId(null);
+                                                                if (game.id !== undefined) onDeleteGame(game.id);
+                                                            }}
+                                                            title={t("common.confirm", { defaultValue: "Xác nhận xóa" })}
+                                                            className="w-6 h-6 rounded-md bg-accent-500 text-white flex items-center justify-center text-[11px] hover:opacity-90 disabled:opacity-50 cursor-pointer"
+                                                        >
+                                                            <AppIcon icon={deletingGameId === String(game.id) ? CircleNotch : Check} className={deletingGameId === String(game.id) ? "animate-spin" : ""} />
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            onClick={(e) => {
+                                                                e.stopPropagation();
+                                                                setConfirmDeleteId(null);
+                                                            }}
+                                                            title={t("common.cancel", { defaultValue: "Hủy" })}
+                                                            className="w-6 h-6 rounded-md bg-surface-inner text-text-muted hover:text-text flex items-center justify-center text-[11px] cursor-pointer"
+                                                        >
+                                                            <AppIcon icon={X} />
+                                                        </button>
+                                                    </div>
+                                                ) : (
+                                                    <button
+                                                        type="button"
+                                                        disabled={deletingGameId === String(game.id)}
+                                                        onClick={(e) => {
+                                                            e.stopPropagation();
+                                                            setConfirmDeleteId(String(game.id));
+                                                        }}
+                                                        title={t("profile.removeFromLibrary")}
+                                                        className="text-text-faint hover:text-accent-400 disabled:opacity-45 text-xs transition-colors p-1 cursor-pointer"
+                                                    >
+                                                        <AppIcon icon={deletingGameId === String(game.id) ? CircleNotch : Trash} className={deletingGameId === String(game.id) ? "animate-spin" : ""} />
+                                                    </button>
+                                                )
+                                            )}
+                                        </div>
+                                    )}
+                                </div>
+                            ))}
+                        </div>
+                    )}
+                </div>
+            )}
+
+            {/* Shared Add / Edit Library Game Modal (Steam/Catalog Search + Manual) */}
+            <LibraryGameModal
+                isOpen={isAddModalOpen}
+                onClose={handleCloseAddModal}
+                editingEntry={editingEntry}
+                catalogGames={catalogGames}
+                existingLibraryGames={rawLibraryGames}
+                isSubmitting={isSubmitting}
+                onSave={handleSaveModal}
+            />
         </div>
     );
 };

@@ -3,39 +3,26 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @layer base {
-    /* Mặc định trên Mobile & Tablet: Ẩn thanh cuộn (scrollbar) để thao tác vuốt cảm ứng mượt mà, tối ưu không gian */
-    * {
-        scrollbar-width: none;
-        -ms-overflow-style: none;
+    /* Subtle, thin, themed scrollbars so desktop users can track scroll position and drag */
+    *,
+    *::before,
+    *::after {
+        scrollbar-width: thin;
+        scrollbar-color: var(--app-border-strong) transparent;
     }
     *::-webkit-scrollbar {
-        display: none;
-        width: 0px;
-        height: 0px;
+        width: 6px;
+        height: 6px;
     }
-
-    /* Chỉ hiển thị thanh cuộn tùy chỉnh trên màn hình PC / Desktop (từ 1024px trở lên) */
-    @media (min-width: 1024px) {
-        * {
-            scrollbar-width: thin;
-            scrollbar-color: var(--app-surface-hover) transparent;
-        }
-        *::-webkit-scrollbar {
-            display: block;
-            width: 6px;
-            height: 6px;
-        }
-        *::-webkit-scrollbar-track {
-            background: transparent;
-        }
-        *::-webkit-scrollbar-thumb {
-            background-color: var(--app-surface-hover);
-            border-radius: 9999px;
-            transition: background-color 0.2s ease;
-        }
-        *::-webkit-scrollbar-thumb:hover {
-            background-color: var(--app-text-faint);
-        }
+    *::-webkit-scrollbar-track {
+        background: transparent;
+    }
+    *::-webkit-scrollbar-thumb {
+        background-color: var(--app-border-strong);
+        border-radius: 9999px;
+    }
+    *::-webkit-scrollbar-thumb:hover {
+        background-color: var(--app-text-faint);
     }
 
     input:-webkit-autofill,
@@ -58,16 +45,37 @@
 }
 
 @layer utilities {
-    .scrollbar-none {
+    .scrollbar-none,
+    .no-scrollbar {
         scrollbar-width: none;
         -ms-overflow-style: none;
     }
-    .scrollbar-none::-webkit-scrollbar {
+    .scrollbar-none::-webkit-scrollbar,
+    .no-scrollbar::-webkit-scrollbar {
         display: none;
+    }
+
+    /* Scroll Affordance Fade Mask for Overflow Navigation */
+    .scroll-fade-mask {
+        mask-image: linear-gradient(to right, black calc(100% - 32px), transparent 100%);
+        -webkit-mask-image: linear-gradient(to right, black calc(100% - 32px), transparent 100%);
     }
 
     .animate-fade-in {
         animation: fade-in 0.2s ease-out both;
+    }
+
+    .animate-dropdown {
+        animation: dropdown-in 0.16s cubic-bezier(0.16, 1, 0.3, 1) both;
+        transform-origin: top right;
+    }
+
+    .animate-popover {
+        animation: popover-in 0.16s cubic-bezier(0.16, 1, 0.3, 1) both;
+    }
+
+    .animate-tab-enter {
+        animation: tab-enter 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
     }
 
     .animate-slide-up {
@@ -81,11 +89,240 @@
     .animate-slide-left {
         animation: slide-left 0.25s cubic-bezier(0.16, 1, 0.3, 1) both;
     }
+
+    .animate-progress-fill {
+        animation: progress-fill 1s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    .animate-button-shimmer {
+        animation: button-shimmer 1.8s ease-in-out infinite;
+    }
+
+    .animate-indeterminate-line {
+        animation: indeterminate-line 1.5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+    }
+
+    /* Facebook-style Skeleton Shimmer Animation */
+    .skeleton-fb {
+        background: linear-gradient(
+            90deg,
+            var(--app-skeleton-base) 0%,
+            var(--app-skeleton-highlight) 35%,
+            var(--app-skeleton-base) 70%
+        );
+        background-size: 200% 100%;
+        animation: fb-shimmer 1.5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+    }
+
+    /* Cyberpunk / Tactical Gaming Loading Utilities */
+    .animate-radar-sweep {
+        animation: radar-sweep 2.4s linear infinite;
+    }
+
+    .animate-sonar-pulse-1 {
+        animation: sonar-pulse 3s cubic-bezier(0.1, 0.4, 0.2, 1) infinite;
+    }
+
+    .animate-sonar-pulse-2 {
+        animation: sonar-pulse 3s cubic-bezier(0.1, 0.4, 0.2, 1) infinite;
+        animation-delay: 1.5s;
+    }
+
+    .animate-cyber-scan {
+        animation: cyber-scan 2.8s ease-in-out infinite;
+    }
+
+    .animate-eq-1 { animation: eq-1 0.8s ease-in-out infinite alternate; }
+    .animate-eq-2 { animation: eq-2 0.65s ease-in-out infinite alternate; }
+    .animate-eq-3 { animation: eq-3 0.95s ease-in-out infinite alternate; }
+    .animate-eq-4 { animation: eq-4 0.75s ease-in-out infinite alternate; }
+    .animate-eq-5 { animation: eq-5 0.85s ease-in-out infinite alternate; }
+
+    /* Cinematic Transition Utilities */
+    .animate-zoom-in {
+        animation: zoom-in 0.45s cubic-bezier(0.16, 1, 0.3, 1) both;
+    }
+    .animate-slide-down {
+        animation: slide-down 0.4s cubic-bezier(0.16, 1, 0.3, 1) both;
+    }
+    .animate-slide-in-left {
+        animation: slide-in-left 0.45s cubic-bezier(0.16, 1, 0.3, 1) both;
+    }
+    .animate-slide-in-right {
+        animation: slide-in-right 0.45s cubic-bezier(0.16, 1, 0.3, 1) both;
+    }
+    .animate-warp-gate {
+        animation: warp-gate 0.55s cubic-bezier(0.16, 1, 0.3, 1) both;
+    }
+}
+
+@keyframes zoom-in {
+    from {
+        opacity: 0;
+        transform: scale(0.92);
+    }
+    to {
+        opacity: 1;
+        transform: scale(1);
+    }
+}
+
+@keyframes slide-down {
+    from {
+        opacity: 0;
+        transform: translateY(-16px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+@keyframes slide-in-left {
+    from {
+        opacity: 0;
+        transform: translateX(-30px);
+    }
+    to {
+        opacity: 1;
+        transform: translateX(0);
+    }
+}
+
+@keyframes slide-in-right {
+    from {
+        opacity: 0;
+        transform: translateX(30px);
+    }
+    to {
+        opacity: 1;
+        transform: translateX(0);
+    }
+}
+
+@keyframes warp-gate {
+    0% {
+        opacity: 0;
+        transform: scale(0.88);
+        filter: blur(6px);
+    }
+    100% {
+        opacity: 1;
+        transform: scale(1);
+        filter: blur(0);
+    }
+}
+
+@keyframes indeterminate-line {
+    0% {
+        transform: translateX(-100%);
+        width: 35%;
+    }
+    50% {
+        transform: translateX(100%);
+        width: 65%;
+    }
+    100% {
+        transform: translateX(300%);
+        width: 35%;
+    }
+}
+
+@keyframes radar-sweep {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+}
+
+@keyframes sonar-pulse {
+    0% {
+        transform: scale(0.6);
+        opacity: 0.8;
+    }
+    100% {
+        transform: scale(3.2);
+        opacity: 0;
+    }
+}
+
+@keyframes cyber-scan {
+    0% { transform: translateY(-100%); opacity: 0; }
+    25% { opacity: 0.8; }
+    75% { opacity: 0.8; }
+    100% { transform: translateY(1000%); opacity: 0; }
+}
+
+@keyframes eq-1 {
+    0% { height: 4px; }
+    100% { height: 20px; }
+}
+@keyframes eq-2 {
+    0% { height: 16px; }
+    100% { height: 6px; }
+}
+@keyframes eq-3 {
+    0% { height: 8px; }
+    100% { height: 24px; }
+}
+@keyframes eq-4 {
+    0% { height: 22px; }
+    100% { height: 10px; }
+}
+@keyframes eq-5 {
+    0% { height: 6px; }
+    100% { height: 18px; }
+}
+
+@keyframes fb-shimmer {
+    0% {
+        background-position: -200% 0;
+    }
+    100% {
+        background-position: 200% 0;
+    }
 }
 
 @keyframes fade-in {
     from { opacity: 0; }
     to { opacity: 1; }
+}
+
+@keyframes dropdown-in {
+    from {
+        opacity: 0;
+        transform: translateY(-4px) scale(0.97);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}
+
+@keyframes popover-in {
+    from {
+        opacity: 0;
+        transform: translateY(4px) scale(0.97);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}
+
+@keyframes tab-enter {
+    from {
+        opacity: 0;
+        transform: translateY(8px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .animate-tab-enter {
+        animation: none;
+    }
 }
 
 @keyframes slide-up {
@@ -107,6 +344,16 @@
 @keyframes slide-left {
     from { transform: translateX(100%); }
     to { transform: translateX(0); }
+}
+
+@keyframes progress-fill {
+    from { width: 0%; }
+    to { width: 100%; }
+}
+
+@keyframes button-shimmer {
+    0% { transform: translateX(-150%); }
+    100% { transform: translateX(150%); }
 }
 
 @theme {
@@ -140,8 +387,10 @@
 
     /* Dynamic Theme Colors (switches between light & dark) */
     --color-bg: var(--app-bg);
+    --color-background: var(--app-bg);
     --color-surface: var(--app-surface);
     --color-surface-hover: var(--app-surface-hover);
+    --color-surface-raised: var(--app-surface-hover);
     --color-surface-inner: var(--app-surface-inner);
     --color-surface-active: var(--app-surface-active);
     --color-border: var(--app-border);
@@ -182,16 +431,26 @@
 
     --app-text: #111827;
     --app-text-muted: #4B5563;
-    --app-text-faint: #828C99;
+    --app-text-faint: #64748B;
     --app-text-disabled: #CBD2D9;
 
     --app-primary-soft: #E0EFFF;
     --app-primary-glow: rgba(22, 136, 232, 0.15);
 
+    --app-skeleton-base: #e4e6eb;
+    --app-skeleton-highlight: #f0f2f5;
+
+    /* High-contrast Theme Adaptations for Radar & Telemetry */
+    --radar-sweep-trail: conic-gradient(from 0deg at 50% 50%, transparent 0deg, transparent 315deg, rgba(22, 136, 232, 0.05) 325deg, rgba(22, 136, 232, 0.20) 345deg, rgba(22, 136, 232, 0.40) 360deg);
+    --radar-needle-bg: linear-gradient(to top, transparent, #1688E8 60%, #005fb8 100%);
+    --radar-needle-glow: 0 0 8px rgba(22, 136, 232, 0.6);
+
     /* Direct variable fallbacks */
     --color-bg: #F4F6F8;
+    --color-background: #F4F6F8;
     --color-surface: #FFFFFF;
     --color-surface-hover: #ECEFF2;
+    --color-surface-raised: #ECEFF2;
     --color-surface-inner: #F8F9FA;
     --color-surface-active: #E2E6EA;
     --color-border: #E2E6EA;
@@ -202,7 +461,7 @@
     --color-divider-secondary: #EDF1F5;
     --color-text: #111827;
     --color-text-muted: #4B5563;
-    --color-text-faint: #828C99;
+    --color-text-faint: #64748B;
     --color-text-disabled: #CBD2D9;
     --color-primary-soft: #E0EFFF;
     --color-primary-glow: rgba(22, 136, 232, 0.15);
@@ -228,16 +487,26 @@
 
     --app-text: #E8E9EA;
     --app-text-muted: #8B9097;
-    --app-text-faint: #5F646B;
+    --app-text-faint: #6E7580;
     --app-text-disabled: #3d424a;
 
     --app-primary-soft: #0e2740;
     --app-primary-glow: rgba(22, 136, 232, 0.12);
 
+    --app-skeleton-base: rgba(255, 255, 255, 0.06);
+    --app-skeleton-highlight: rgba(255, 255, 255, 0.16);
+
+    /* High-contrast Theme Adaptations for Radar & Telemetry (Dark Mode) */
+    --radar-sweep-trail: conic-gradient(from 0deg at 50% 50%, transparent 0deg, transparent 315deg, rgba(22, 136, 232, 0.03) 325deg, rgba(22, 136, 232, 0.12) 345deg, rgba(34, 211, 238, 0.25) 360deg);
+    --radar-needle-bg: linear-gradient(to top, transparent, rgba(34, 211, 238, 0.8) 60%, #67e8f9 100%);
+    --radar-needle-glow: 0 0 8px #22d3ee;
+
     /* Direct variable fallbacks */
     --color-bg: #000000;
+    --color-background: #000000;
     --color-surface: #0B0D0F;
     --color-surface-hover: #14171A;
+    --color-surface-raised: #14171A;
     --color-surface-inner: #121518;
     --color-surface-active: #181C20;
     --color-border: #1C1F22;
@@ -249,7 +518,7 @@
     --color-divider-secondary: #16181B;
     --color-text: #E8E9EA;
     --color-text-muted: #8B9097;
-    --color-text-faint: #5F646B;
+    --color-text-faint: #6E7580;
     --color-text-disabled: #3d424a;
     --color-primary-soft: #0e2740;
     --color-primary-glow: rgba(22, 136, 232, 0.12);

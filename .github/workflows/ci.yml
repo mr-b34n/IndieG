@@ -1,14 +1,18 @@
-name: IndieG CI Quality Gate
+name: CI — Ludon Frontend
 
 on:
   push:
-    branches: [main, backup/all-work]
+    branches: [main, develop, staging, "backup/**"]
   pull_request:
-    branches: [main]
+    branches: [main, develop, staging]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  lint-and-typecheck:
-    name: Lint, Typecheck & Build
+  verify:
+    name: Lint · Test · Build
     runs-on: ubuntu-latest
 
     steps:
@@ -18,9 +22,9 @@ jobs:
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
         with:
-          run_install: false
+          version: 10
 
-      - name: Setup Node.js
+      - name: Setup Node.js 22
         uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -29,12 +33,28 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Verify TypeScript types
-        run: pnpm tsc --noEmit
-
-      - name: Verify ESLint code quality
-        run: pnpm lint
+      - name: Lint (non-blocking until legacy lint debt is cleaned)
         continue-on-error: true
+        run: pnpm run lint
 
-      - name: Verify Production Build
-        run: pnpm build
+      - name: Unit Tests
+        run: pnpm run test
+
+      - name: Build (Typecheck + Vite)
+        run: pnpm run build
+
+  deploy:
+    name: Trigger Vercel Deploy
+    needs: verify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger Vercel Deploy Hook (if configured)
+        env:
+          VERCEL_DEPLOY_HOOK_URL: ${{ secrets.VERCEL_DEPLOY_HOOK_URL }}
+        run: |
+          if [ -n "$VERCEL_DEPLOY_HOOK_URL" ]; then
+            curl -fsS -X POST "$VERCEL_DEPLOY_HOOK_URL"
+          else
+            echo "VERCEL_DEPLOY_HOOK_URL not set; relying on Vercel GitHub integration."
+          fi

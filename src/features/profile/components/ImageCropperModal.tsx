@@ -1,6 +1,7 @@
 import React, { useState, useRef } from "react";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faCheck, faXmark, faSearchPlus, faCrop } from "@fortawesome/free-solid-svg-icons";
+import { AppIcon } from "@/shared/components/ui/Icon";
+import { AppModal } from "@/shared/components/ui/AppModal";
+import { Check, MagnifyingGlassPlus, Crop, Warning, CircleNotch } from "@phosphor-icons/react";
 import { useTranslation } from "@/shared/hooks/useTranslate";
 
 const MIN_ZOOM = 1;
@@ -17,8 +18,8 @@ interface ImageCropperModalProps {
 }
 
 /**
- * Drag-to-pan, zoom-to-scale image cropper.
- * Used for both avatar (1:1) and cover (3:1) uploads.
+ * Drag-to-pan, zoom-to-scale image cropper wrapped in AppModal.
+ * Used for both avatar (1:1) and cover uploads.
  */
 export const ImageCropperModal = ({
     rawImageSrc,
@@ -37,6 +38,9 @@ export const ImageCropperModal = ({
     const [isDragging, setIsDragging] = useState(false);
     const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
     const [imgDimensions, setImgDimensions] = useState({ baseWidth: containerWidth, baseHeight: containerHeight });
+    const [imgLoaded, setImgLoaded] = useState(false);
+    const [imgError, setImgError] = useState(false);
+    const [isSaving, setIsSaving] = useState(false);
     const imgRef = useRef<HTMLImageElement | null>(null);
 
     const clampOffset = (newX: number, newY: number, currentZoom: number) => {
@@ -55,19 +59,34 @@ export const ImageCropperModal = ({
         imgRef.current = img;
         const naturalW = img.naturalWidth || img.width;
         const naturalH = img.naturalHeight || img.height;
+        if (!naturalW || !naturalH) {
+            setImgError(true);
+            setImgLoaded(false);
+            return;
+        }
         const scale = Math.max(containerWidth / naturalW, containerHeight / naturalH);
 
         setImgDimensions({ baseWidth: naturalW * scale, baseHeight: naturalH * scale });
         setOffset({ x: 0, y: 0 });
         setZoom(1);
+        setImgError(false);
+        setImgLoaded(true);
+    };
+
+    const handleImageError = () => {
+        imgRef.current = null;
+        setImgLoaded(false);
+        setImgError(true);
     };
 
     const handleZoomChange = (newZoom: number) => {
+        if (!imgLoaded || imgError) return;
         setZoom(newZoom);
         setOffset((prev) => clampOffset(prev.x, prev.y, newZoom));
     };
 
     const startDrag = (x: number, y: number) => {
+        if (!imgLoaded || imgError || isSaving) return;
         setIsDragging(true);
         setDragStart({ x: x - offset.x, y: y - offset.y });
     };
@@ -80,7 +99,7 @@ export const ImageCropperModal = ({
     const endDrag = () => setIsDragging(false);
 
     const handleCrop = () => {
-        if (!imgRef.current) return;
+        if (!imgRef.current || !imgLoaded || imgError || isSaving) return;
         const canvasWidth = outputWidth;
         const canvasHeight = Math.round(outputWidth / aspectRatio);
         const ratio = canvasWidth / containerWidth;
@@ -91,43 +110,78 @@ export const ImageCropperModal = ({
         const ctx = canvas.getContext("2d");
         if (!ctx) return;
 
-        ctx.fillStyle = "#1e232d";
-        ctx.fillRect(0, 0, canvasWidth, canvasHeight);
-        ctx.save();
-        ctx.translate(canvasWidth / 2, canvasHeight / 2);
-        ctx.translate(offset.x * ratio, offset.y * ratio);
+        setIsSaving(true);
+        try {
+            ctx.fillStyle = "#0B0D0F";
+            ctx.fillRect(0, 0, canvasWidth, canvasHeight);
+            ctx.save();
+            ctx.translate(canvasWidth / 2, canvasHeight / 2);
+            ctx.translate(offset.x * ratio, offset.y * ratio);
 
-        const drawW = imgDimensions.baseWidth * zoom * ratio;
-        const drawH = imgDimensions.baseHeight * zoom * ratio;
-        ctx.drawImage(imgRef.current, -drawW / 2, -drawH / 2, drawW, drawH);
-        ctx.restore();
+            const drawW = imgDimensions.baseWidth * zoom * ratio;
+            const drawH = imgDimensions.baseHeight * zoom * ratio;
+            ctx.drawImage(imgRef.current, -drawW / 2, -drawH / 2, drawW, drawH);
+            ctx.restore();
 
-        const dataUrl = canvas.toDataURL("image/jpeg", 0.95);
-        canvas.toBlob((blob) => {
-            if (blob) {
-                const file = new File([blob], `cropped-${Date.now()}.jpg`, { type: "image/jpeg" });
-                onSave(dataUrl, file);
-            } else {
-                onSave(dataUrl);
-            }
-        }, "image/jpeg", 0.95);
+            const dataUrl = canvas.toDataURL("image/jpeg", 0.95);
+            canvas.toBlob(
+                (blob) => {
+                    try {
+                        if (blob) {
+                            const file = new File([blob], `cropped-${Date.now()}.jpg`, { type: "image/jpeg" });
+                            onSave(dataUrl, file);
+                        } else {
+                            onSave(dataUrl);
+                        }
+                    } finally {
+                        setIsSaving(false);
+                    }
+                },
+                "image/jpeg",
+                0.95
+            );
+        } catch {
+            setIsSaving(false);
+            setImgError(true);
+        }
     };
 
     return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 animate-fade-in">
-            <div className={`bg-[#0D1220] rounded-[16px] p-6 w-full flex flex-col items-center gap-4 shadow-2xl ${aspectRatio > 2 ? 'max-w-lg' : 'max-w-md'}`}>
-                <div className="w-full flex items-center justify-between pb-1">
-                    <h4 className="font-black text-[#F2F5FA] flex items-center gap-2">
-                        <FontAwesomeIcon icon={faCrop} className="text-[#1597FF]" />
-                        <span>{modalTitle}</span>
-                    </h4>
-                    <button type="button" onClick={onClose} className="text-[#8D97AA] hover:text-[#F2F5FA] p-1 cursor-pointer" aria-label={t("common.close", { defaultValue: "Đóng" })}>
-                        <FontAwesomeIcon icon={faXmark} className="text-lg" />
+        <AppModal
+            isOpen
+            onClose={() => {
+                if (!isSaving) onClose();
+            }}
+            title={modalTitle}
+            icon={<AppIcon icon={Crop} className="text-primary text-lg" />}
+            maxWidth={aspectRatio > 2 ? "lg" : "md"}
+            footer={
+                <div className="w-full flex items-center justify-end gap-2.5">
+                    <button
+                        type="button"
+                        onClick={onClose}
+                        disabled={isSaving}
+                        className="px-4 py-2 rounded-xl bg-surface-inner hover:bg-surface-hover disabled:opacity-50 text-text-muted hover:text-text font-semibold text-xs transition-colors cursor-pointer"
+                    >
+                        {t("common.cancel", { defaultValue: "Hủy" })}
+                    </button>
+                    <button
+                        type="button"
+                        onClick={handleCrop}
+                        disabled={!imgLoaded || imgError || isSaving}
+                        className="px-4 py-2 rounded-xl bg-primary hover:bg-primary-hover disabled:opacity-45 disabled:cursor-not-allowed text-white font-bold text-xs transition-colors cursor-pointer flex items-center gap-1.5"
+                    >
+                        <AppIcon icon={isSaving ? CircleNotch : Check} className={`text-xs ${isSaving ? "animate-spin" : ""}`} />
+                        <span>{t("common.cropAndSave", { defaultValue: "Cắt & Lưu ảnh" })}</span>
                     </button>
                 </div>
-
+            }
+        >
+            <div className="flex flex-col items-center gap-4">
                 <div
-                    className="relative rounded-[12px] overflow-hidden bg-black cursor-move flex items-center justify-center shadow-inner select-none touch-none"
+                    className={`relative rounded-xl overflow-hidden bg-black flex items-center justify-center shadow-inner select-none touch-none max-w-full ${
+                        imgLoaded && !imgError ? "cursor-move" : "cursor-default"
+                    }`}
                     style={{ width: containerWidth, height: containerHeight }}
                     onMouseDown={(e) => startDrag(e.clientX, e.clientY)}
                     onMouseMove={(e) => moveDrag(e.clientX, e.clientY)}
@@ -137,61 +191,65 @@ export const ImageCropperModal = ({
                     onTouchMove={(e) => e.touches[0] && moveDrag(e.touches[0].clientX, e.touches[0].clientY)}
                     onTouchEnd={endDrag}
                 >
-                    <img
-                        src={rawImageSrc}
-                        alt="Crop target"
-                        onLoad={handleImageLoad}
-                        className="max-w-none pointer-events-none select-none absolute"
-                        style={{
-                            width: `${imgDimensions.baseWidth * zoom}px`,
-                            height: `${imgDimensions.baseHeight * zoom}px`,
-                            left: "50%",
-                            top: "50%",
-                            transform: `translate(-50%, -50%) translate(${offset.x}px, ${offset.y}px)`,
-                        }}
-                    />
-                    <div className="absolute inset-0 pointer-events-none rounded-[12px] ring-12 ring-black/40" />
+                    {imgError ? (
+                        <div className="flex flex-col items-center justify-center gap-2 px-4 text-center text-accent-400">
+                            <AppIcon icon={Warning} className="text-2xl" />
+                            <span className="text-xs font-semibold">
+                                {t("upload.errCorruptedImage", { defaultValue: "Không thể đọc tệp ảnh này. Vui lòng chọn ảnh JPEG, PNG hoặc WebP hợp lệ." })}
+                            </span>
+                        </div>
+                    ) : (
+                        <>
+                            <img
+                                src={rawImageSrc}
+                                alt={t("profile.cropTargetAlt")}
+                                onLoad={handleImageLoad}
+                                onError={handleImageError}
+                                className={`max-w-none pointer-events-none select-none absolute ${imgLoaded ? "opacity-100" : "opacity-0"}`}
+                                style={{
+                                    width: `${imgDimensions.baseWidth * zoom}px`,
+                                    height: `${imgDimensions.baseHeight * zoom}px`,
+                                    left: "50%",
+                                    top: "50%",
+                                    transform: `translate(-50%, -50%) translate(${offset.x}px, ${offset.y}px)`,
+                                }}
+                            />
+                            <div className="absolute inset-0 pointer-events-none rounded-xl ring-12 ring-black/40" />
+                        </>
+                    )}
                 </div>
 
-                <div className="w-full flex flex-col gap-2 pt-2">
+                <div className="w-full flex flex-col gap-1.5">
                     <div className="flex items-center gap-3">
-                        <span className="text-xs font-semibold text-[#8D97AA] shrink-0">{t("common.zoom", { defaultValue: "Thu phóng:" })}</span>
+                        <span className="text-xs font-semibold text-text-muted shrink-0">
+                            {t("common.zoom", { defaultValue: "Thu phóng:" })}
+                        </span>
                         <input
                             type="range"
                             min={MIN_ZOOM}
                             max={MAX_ZOOM}
                             step={ZOOM_STEP}
                             value={zoom}
+                            disabled={!imgLoaded || imgError || isSaving}
                             onChange={(e) => handleZoomChange(parseFloat(e.target.value))}
-                            className="flex-1 accent-[#1597FF] cursor-pointer"
+                            className="flex-1 accent-primary cursor-pointer disabled:opacity-45"
                             aria-label={t("common.zoom", { defaultValue: "Thu phóng ảnh" })}
                         />
                         <button
                             type="button"
+                            disabled={!imgLoaded || imgError || isSaving}
                             onClick={() => handleZoomChange(Math.min(MAX_ZOOM, zoom + 0.1))}
-                            className="text-[#8D97AA] hover:text-[#F2F5FA] p-1 cursor-pointer"
+                            className="text-text-muted hover:text-text p-1 cursor-pointer transition-colors disabled:opacity-45"
                             aria-label={t("common.zoomIn", { defaultValue: "Phóng to" })}
                         >
-                            <FontAwesomeIcon icon={faSearchPlus} />
+                            <AppIcon icon={MagnifyingGlassPlus} className="text-sm" />
                         </button>
                     </div>
-                    <p className="text-[11px] text-center text-[#5F697C] italic mt-1">{t("common.dragToMove", { defaultValue: "* Kéo thả ảnh để di chuyển." })}</p>
-                </div>
-
-                <div className="w-full flex items-center justify-end gap-3 pt-2">
-                    <button type="button" onClick={onClose} className="px-4 py-2.5 rounded-[8px] bg-[#151A29] hover:bg-[#1A2032] text-[#8D97AA] hover:text-[#F2F5FA] font-bold text-xs transition-colors cursor-pointer">
-                        {t("common.cancel", { defaultValue: "Hủy" })}
-                    </button>
-                    <button
-                        type="button"
-                        onClick={handleCrop}
-                        className="px-5 py-2.5 rounded-[8px] bg-[#1597FF] hover:bg-[#35A8FF] text-white font-bold text-xs transition-colors shadow-md cursor-pointer flex items-center gap-2"
-                    >
-                        <FontAwesomeIcon icon={faCheck} />
-                        <span>{t("common.cropAndSave", { defaultValue: "Cắt & Lưu ảnh" })}</span>
-                    </button>
+                    <p className="text-[11px] text-center text-text-faint">
+                        {t("common.dragToMove", { defaultValue: "Kéo thả ảnh để di chuyển." })}
+                    </p>
                 </div>
             </div>
-        </div>
+        </AppModal>
     );
 };

@@ -1,9 +1,17 @@
 
 import { type ValidationRule, type PasswordValidationResult } from "../types";
 import { STRENGTH_LEVELS } from "../constants";
+import { translate } from "@/shared/hooks/useTranslate";
 
 export * from "../types";
 export * from "../constants";
+
+const STRENGTH_LABEL_KEYS: Record<number, string> = {
+    1: "auth.pwdWeak",
+    2: "auth.pwdFair",
+    3: "auth.pwdGood",
+    4: "auth.pwdStrong",
+};
 
 export interface PasswordCheckResult {
     hasMinLength: boolean;
@@ -32,15 +40,15 @@ export const validatePassword = async (password: string): Promise<PasswordValida
     const check = checkPasswordRequirements(password);
 
     const rules = [
-        { id: 'length', label: 'At least 8 characters', isMet: check.hasMinLength },
-        { id: 'casing', label: 'Contains uppercase and lowercase letters', isMet: check.hasUpperLower },
-        { id: 'special', label: 'Contains a special character (!@#...)', isMet: check.hasSpecialChar },
+        { id: 'length', label: translate('auth.pwdRuleLength'), isMet: check.hasMinLength },
+        { id: 'casing', label: translate('auth.pwdRuleCasing'), isMet: check.hasUpperLower },
+        { id: 'special', label: translate('auth.pwdRuleSpecial'), isMet: check.hasSpecialChar },
     ];
 
     if (check.isOverMax) {
         rules.push({
             id: 'maxLength',
-            label: 'Maximum 72 characters',
+            label: translate('auth.pwdRuleMaxLengthShort'),
             isMet: false,
         });
     }
@@ -57,12 +65,16 @@ export const validatePassword = async (password: string): Promise<PasswordValida
     if (check.hasSpecialChar) score += 1;
     if (!check.isOverMax && check.isValid) score += 1;
     const normalizedScore = score <= 1 ? 1 : score;
+    const baseStrength = STRENGTH_LEVELS[normalizedScore as keyof typeof STRENGTH_LEVELS] || STRENGTH_LEVELS[1];
 
     return {
         requirements,
         isEmpty: password.length < 1,
         score,
         isAllValid: check.isValid,
-        strengthConfig: STRENGTH_LEVELS[normalizedScore as keyof typeof STRENGTH_LEVELS] || STRENGTH_LEVELS[1],
+        strengthConfig: {
+            ...baseStrength,
+            label: translate(STRENGTH_LABEL_KEYS[normalizedScore] || "auth.pwdWeak"),
+        },
     };
 };

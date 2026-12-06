@@ -1,13 +1,15 @@
 import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faXmark, faComment, faThumbtack, faTriangleExclamation, faEyeSlash } from "@fortawesome/free-solid-svg-icons";
+import { AppIcon as FontAwesomeIcon } from "@/shared/components/ui/Icon";
+import { X as faXmark, Chat as faComment, PushPin as faThumbtack, Warning as faTriangleExclamation, EyeSlash as faEyeSlash } from "@phosphor-icons/react";
 import type { PostData, PostFileAttachment } from "../types";
 import { postToEditableAttachments, prepareAttachmentsForSave, revokeAttachmentUrls, type EditableAttachment } from "../helpers/postAttachments";
 import { AttachmentPicker } from "./AttachmentPicker";
 import { useTranslation } from "@/shared/hooks/useTranslate";
 import { useHotkeys } from "@/shared/hooks/useHotkeys";
 import { useRegisterOverlay } from "@/shared/utils/overlayManager";
+import { useAuthStore } from "@/features/auth/store/useAuthStore";
+import { toast } from "@/shared/store/useToastStore";
 import { RichTextEditor } from "@/shared/components/ui/RichTextEditor";
 
 export interface EditPostModalProps {
@@ -30,7 +32,7 @@ export interface EditPostModalProps {
         pinned?: boolean;
         isSpoiler?: boolean;
         isNsfw?: boolean;
-    }) => void;
+    }) => void | boolean | Promise<void | boolean>;
 }
 
 export const EditPostModal = ({
@@ -46,6 +48,7 @@ export const EditPostModal = ({
     onSave,
 }: EditPostModalProps) => {
     const { t } = useTranslation();
+    const isAdmin = useAuthStore((state) => state.user?.role === "admin");
     const [title, setTitle] = useState(initialTitle);
     const [content, setContent] = useState(initialContent);
     const [attachments, setAttachments] = useState<EditableAttachment[]>(() =>
@@ -57,6 +60,7 @@ export const EditPostModal = ({
     const [isSpoiler, setIsSpoiler] = useState<boolean>(initialSpoiler ?? false);
     const [isNsfw, setIsNsfw] = useState<boolean>(initialNsfw ?? false);
     const [isSaving, setIsSaving] = useState(false);
+    const isSavingRef = useRef(false);
 
     const titleLen = title.trim().length;
     const contentLen = content.trim().length;
@@ -65,13 +69,13 @@ export const EditPostModal = ({
     const canSave = isTitleValid && isContentValid && (titleLen > 0 || contentLen > 0 || attachments.length > 0) && !isSaving;
 
     const handleSave = async () => {
-        if (!canSave) return;
+        if (!canSave || isSavingRef.current) return;
 
+        isSavingRef.current = true;
         setIsSaving(true);
         try {
             const { images, files } = await prepareAttachmentsForSave(attachments);
-            revokeAttachmentUrls(attachments);
-            onSave({
+            const result = await onSave({
                 title: title.trim(),
                 content: content.trim(),
                 images,
@@ -82,8 +86,14 @@ export const EditPostModal = ({
                 isSpoiler,
                 isNsfw,
             });
-            onClose();
+            if (result !== false) {
+                revokeAttachmentUrls(attachments);
+                onClose();
+            }
+        } catch {
+            toast.error(t("post.imageUploadFailed"));
         } finally {
+            isSavingRef.current = false;
             setIsSaving(false);
         }
     };
@@ -103,8 +113,8 @@ export const EditPostModal = ({
     useHotkeys(
         ["Mod", "Enter"],
         () => {
-            if (!isSaving && (content.trim().length >= 6 || attachments.length > 0)) {
-                handleSave();
+            if (canSave) {
+                void handleSave();
             }
         },
         { ignoreInput: false }
@@ -129,6 +139,7 @@ export const EditPostModal = ({
                     <h3 className="font-bold text-lg text-text">{t('post.edit')}</h3>
                     <button
                         onClick={handleClose}
+                        aria-label={t('common.close')}
                         className="w-8 h-8 flex items-center justify-center rounded-full text-text-muted hover:bg-surface-hover hover:text-text transition-colors"
                     >
                         <FontAwesomeIcon icon={faXmark} />
@@ -144,6 +155,7 @@ export const EditPostModal = ({
                             id="edit-post-title"
                             type="text"
                             value={title}
+                            maxLength={200}
                             spellCheck={false}
                             autoCorrect="off"
                             onChange={(e) => setTitle(e.target.value)}
@@ -154,6 +166,12 @@ export const EditPostModal = ({
                             <p className="text-xs text-amber-500 font-medium flex items-center gap-1.5 mt-0.5">
                                 <FontAwesomeIcon icon={faTriangleExclamation} />
                                 <span>{t('feed.titleMinLenError', { min: 6, current: title.trim().length })}</span>
+                            </p>
+                        )}
+                        {title.trim().length > 200 && (
+                            <p className="text-xs text-amber-500 font-medium flex items-center gap-1.5 mt-0.5">
+                                <FontAwesomeIcon icon={faTriangleExclamation} />
+                                <span>{t('feed.titleMaxLenError', { max: 200 })}</span>
                             </p>
                         )}
                     </div>
@@ -185,17 +203,18 @@ export const EditPostModal = ({
                     <AttachmentPicker
                         attachments={attachments}
                         onChange={setAttachments}
+                        allowFiles={false}
                     />
 
                     <div className="flex flex-col gap-2.5 pt-2 border-t border-border/80">
-                        <label className="text-sm font-semibold text-text">{t('post.postSettings', { defaultValue: 'Cài đặt bài viết' })}</label>
+                        <label className="text-sm font-semibold text-text">{t('post.postSettings')}</label>
 
                         <div className="flex flex-col gap-3 bg-surface-hover/40 p-3.5 rounded-xl border border-border/60">
                             {/* 1. Cho phép bình luận */}
                             <div className="flex items-center justify-between py-0.5">
                                 <div className="flex items-center gap-2 text-xs font-semibold text-text">
                                     <FontAwesomeIcon icon={faComment} className="w-3.5 text-text-muted" />
-                                    <span>{t('feed.allowComments', { defaultValue: 'Cho phép bình luận' })}</span>
+                                    <span>{t('feed.allowComments')}</span>
                                 </div>
                                 <button
                                     type="button"
@@ -218,7 +237,7 @@ export const EditPostModal = ({
                             <div className="flex items-center justify-between py-0.5">
                                 <div className="flex items-center gap-2 text-xs font-semibold text-text">
                                     <FontAwesomeIcon icon={faEyeSlash} className="w-3.5 text-amber-400" />
-                                    <span>{t('feed.warningSpoiler', { defaultValue: 'Cảnh báo Spoiler' })}</span>
+                                    <span>{t('feed.warningSpoiler')}</span>
                                 </div>
                                 <button
                                     type="button"
@@ -241,7 +260,7 @@ export const EditPostModal = ({
                             <div className="flex items-center justify-between py-0.5">
                                 <div className="flex items-center gap-2 text-xs font-semibold text-text">
                                     <FontAwesomeIcon icon={faTriangleExclamation} className="w-3.5 text-rose-400" />
-                                    <span>{t('feed.warningNsfw', { defaultValue: 'Cảnh báo 18+ (NSFW)' })}</span>
+                                    <span>{t('feed.warningNsfw')}</span>
                                 </div>
                                 <button
                                     type="button"
@@ -260,33 +279,36 @@ export const EditPostModal = ({
                                 </button>
                             </div>
 
-                            {/* 4. Ghim bài viết */}
-                            <div className="flex items-center justify-between py-0.5">
-                                <div className="flex items-center gap-2 text-xs font-semibold text-text">
-                                    <FontAwesomeIcon icon={faThumbtack} className="w-3.5 text-text-muted" />
-                                    <span>{t('feed.pinned', { defaultValue: 'Ghim bài viết' })}</span>
-                                </div>
-                                <button
-                                    type="button"
-                                    role="switch"
-                                    aria-checked={pinned}
-                                    onClick={() => setPinned(!pinned)}
-                                    className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
-                                        pinned ? "bg-primary" : "bg-border text-text-faint"
-                                    }`}
-                                >
-                                    <span
-                                        className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${
-                                            pinned ? "translate-x-4" : "translate-x-1"
+                            {/* 4. Ghim bài viết (chỉ admin) */}
+                            {isAdmin && (
+                                <div className="flex items-center justify-between py-0.5">
+                                    <div className="flex items-center gap-2 text-xs font-semibold text-text">
+                                        <FontAwesomeIcon icon={faThumbtack} className="w-3.5 text-text-muted" />
+                                        <span>{t('feed.pinned')}</span>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        role="switch"
+                                        aria-checked={pinned}
+                                        onClick={() => setPinned(!pinned)}
+                                        className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
+                                            pinned ? "bg-primary" : "bg-border text-text-faint"
                                         }`}
-                                    />
-                                </button>
-                            </div>
+                                    >
+                                        <span
+                                            className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${
+                                                pinned ? "translate-x-4" : "translate-x-1"
+                                            }`}
+                                        />
+                                    </button>
+                                </div>
+                            )}
                         </div>
                     </div>
 
                     <div className="flex flex-row gap-3 pt-2">
                         <button
+                            type="button"
                             onClick={handleClose}
                             disabled={isSaving}
                             className="flex-1 py-2.5 rounded-full font-semibold text-sm text-text bg-surface-hover hover:bg-border transition-colors disabled:opacity-50 cursor-pointer"
@@ -294,7 +316,8 @@ export const EditPostModal = ({
                             {t('common.cancel')}
                         </button>
                         <button
-                            onClick={handleSave}
+                            type="button"
+                            onClick={() => void handleSave()}
                             disabled={!canSave}
                             className={`flex-1 py-2.5 rounded-full font-semibold text-sm transition-colors cursor-pointer ${
                                 canSave

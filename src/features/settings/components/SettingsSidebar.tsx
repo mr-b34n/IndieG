@@ -1,5 +1,6 @@
-import { ChevronRight } from 'lucide-react';
+import { CaretRight as ChevronRight } from '@phosphor-icons/react';
 import type { NavTabItem, SettingsTab } from '../types';
+import { useTranslation } from '@/shared/hooks/useTranslate';
 import { cn } from '@/shared/utils/cn';
 
 export type { NavTabItem };
@@ -15,11 +16,13 @@ export function SettingsSidebar({
     activeTab,
     onTabChange,
 }: SettingsSidebarProps) {
+    const { t } = useTranslation();
+
     return (
         <>
             {/* Mobile / Tablet: Smooth Horizontal Pill Scrollbar */}
             <nav
-                aria-label="Settings mobile navigation"
+                aria-label={t('settings.sidebar.mobileNavAria')}
                 className="lg:hidden w-full overflow-x-auto scrollbar-none pb-2 -mx-2 px-2 flex items-center gap-1.5"
             >
                 {tabs.map((tab) => {
@@ -32,26 +35,14 @@ export function SettingsSidebar({
                             type="button"
                             onClick={() => onTabChange(tab.id)}
                             className={cn(
-                                "px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-all duration-150 flex items-center gap-2 cursor-pointer shrink-0 select-none",
+                                "px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all duration-150 flex items-center gap-2 cursor-pointer shrink-0 select-none",
                                 isActive
-                                    ? "bg-primary text-white shadow-md shadow-primary/25"
+                                    ? "bg-brand-600 dark:bg-brand-700 text-white shadow-xs"
                                     : "bg-surface-inner hover:bg-surface-hover text-text-muted hover:text-text"
                             )}
                         >
                             <Icon className={cn("size-3.5 shrink-0", isActive ? "text-white" : "text-text-muted")} />
                             <span>{tab.label}</span>
-                            {tab.badge !== undefined && (
-                                <span
-                                    className={cn(
-                                        "px-1.5 py-0.2 rounded-full text-[10px] font-bold",
-                                        isActive
-                                            ? "bg-white/25 text-white"
-                                            : "bg-surface text-text-faint"
-                                    )}
-                                >
-                                    {tab.badge}
-                                </span>
-                            )}
                         </button>
                     );
                 })}
@@ -59,7 +50,7 @@ export function SettingsSidebar({
 
             {/* Desktop: Borderless, Flat, Segmented 6-Tab Navigation List */}
             <aside
-                aria-label="Settings desktop navigation"
+                aria-label={t('settings.sidebar.desktopNavAria')}
                 className="hidden lg:flex flex-col w-64 xl:w-72 shrink-0 select-none sticky top-20 space-y-1"
             >
                 {tabs.map((tab) => {
@@ -108,19 +99,6 @@ export function SettingsSidebar({
                             </div>
 
                             <div className="flex items-center gap-1.5 shrink-0 ml-2">
-                                {tab.badge !== undefined && (
-                                    <span
-                                        className={cn(
-                                            "px-1.5 py-0.5 rounded-full text-[10px] font-bold leading-none",
-                                            isActive
-                                                ? "bg-primary/20 text-primary"
-                                                : "bg-surface-inner text-text-faint"
-                                        )}
-                                    >
-                                        {tab.badge}
-                                    </span>
-                                )}
-
                                 <ChevronRight
                                     className={cn(
                                         "size-3.5 transition-transform duration-150",

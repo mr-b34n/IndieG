@@ -16,6 +16,8 @@ export interface SearchUser {
     game?: string | null;
     favoriteGame?: string | null;
     isFriend?: boolean;
+    isPending?: boolean;
+    friendshipId?: string;
     isOnline?: boolean;
     badge?: string;
 }
@@ -57,6 +59,7 @@ export interface SearchResponse {
     };
     meta: SearchMeta;
     error?: string;
+    errorStatus?: number;
 }
 
 /**

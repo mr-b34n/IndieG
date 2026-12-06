@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { type NotificationState, type NotificationItem } from "../types";
 import { INITIAL_NOTIFICATIONS } from "../constants";
+import { translate } from "@/shared/hooks/useTranslate";
 
 export * from "../types";
 
@@ -17,7 +18,7 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
             isRead: notificationData.isRead ?? false,
             createdAt: notificationData.createdAt || new Date().toISOString(),
             title: notificationData.title || getTitleForType(notificationData.type),
-            avatarUrl: notificationData.avatarUrl || getAvatarForType(notificationData.type),
+            avatarUrl: notificationData.avatarUrl,
             link: notificationData.link || getLinkForType(notificationData.type, notificationData.referenceId),
         };
 
@@ -55,6 +56,11 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
             notifications: state.notifications.filter((n) => n.id !== id),
         })),
 
+    clearRead: () =>
+        set((state) => ({
+            notifications: state.notifications.filter((n) => !n.isRead),
+        })),
+
     clearAll: () => set({ notifications: [] }),
 
     setNotifications: (newNotifs) => set({ notifications: newNotifs }),
@@ -65,39 +71,28 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
 }));
 
 if (typeof window !== "undefined") {
-    window.addEventListener("indieg:auth-cleared", () => {
+    (window as unknown as { __notificationStore?: typeof useNotificationStore }).__notificationStore = useNotificationStore;
+    const handleAuthCleared = () => {
         useNotificationStore.setState({ notifications: [], isOpen: false });
-    });
+    };
+    window.addEventListener("ludon:auth-cleared", handleAuthCleared);
+    window.addEventListener("indieg:auth-cleared", handleAuthCleared);
 }
 
 function getTitleForType(type: string): string {
     switch (type) {
         case "comment":
-            return "Bình luận mới trên bài viết";
+            return translate("notification.storeTitles.comment");
         case "reply":
-            return "Phản hồi mới cho bình luận";
+            return translate("notification.storeTitles.reply");
         case "like":
-            return "Bài viết đã nhận được lượt thích";
+            return translate("notification.storeTitles.like");
         case "community":
-            return "Cập nhật cộng đồng";
+            return translate("notification.storeTitles.community");
         case "mention":
-            return "Bạn vừa được nhắc đến";
+            return translate("notification.storeTitles.mention");
         default:
-            return "Thông báo mới";
-    }
-}
-
-function getAvatarForType(type: string): string {
-    switch (type) {
-        case "comment":
-        case "reply":
-            return "https://api.dicebear.com/7.x/avataaars/svg?seed=Commenter";
-        case "like":
-            return "https://api.dicebear.com/7.x/avataaars/svg?seed=Liker";
-        case "community":
-            return "https://api.dicebear.com/7.x/identicon/svg?seed=Community";
-        default:
-            return "https://api.dicebear.com/7.x/bottts/svg?seed=System";
+            return translate("notification.storeTitles.default");
     }
 }
 

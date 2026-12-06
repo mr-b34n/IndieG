@@ -1,12 +1,7 @@
 import { useTranslation } from "@/shared/hooks/useTranslate";
 import { useState } from "react";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import {
-    faPen,
-    faXmark,
-    faImages,
-    faLink,
-} from "@fortawesome/free-solid-svg-icons";
+import { AppIcon as FontAwesomeIcon } from "@/shared/components/ui/Icon";
+import { Pen as faPen, X as faXmark, Images as faImages, Link as faLink } from "@phosphor-icons/react";
 import { useAuthStore } from "@/features/auth";
 import type { PostType } from "./CommunityHubFeed";
 
@@ -15,7 +10,6 @@ interface CreateThreadModalProps {
     onClose: () => void;
     onSubmit: (threadData: { title: string; category?: string; content: string; type?: PostType }) => void;
     communityName: string;
-    isVi: boolean;
 }
 
 export const CreateThreadModal = ({
@@ -23,7 +17,6 @@ export const CreateThreadModal = ({
     onClose,
     onSubmit,
     communityName,
-    isVi,
 }: CreateThreadModalProps) => {
     const { t } = useTranslation();
     const [title, setTitle] = useState("");
@@ -36,7 +29,7 @@ export const CreateThreadModal = ({
     const handleSubmit = (e: React.FormEvent) => {
         e.preventDefault();
         if (!title.trim()) return;
-        if (!useAuthStore.getState().requireVerifiedEmail("tạo thảo luận mới")) return;
+        if (!useAuthStore.getState().requireVerifiedEmail(t("hub.verifyEmailCreateThread"))) return;
 
         setIsSubmitting(true);
         setTimeout(() => {
@@ -50,12 +43,12 @@ export const CreateThreadModal = ({
     };
 
     const typeOptions = [
-        { id: "discussion", labelVi: "Thảo luận", labelEn: "Discussion" },
-        { id: "question", labelVi: "Hỏi đáp / Trợ giúp", labelEn: "Question / Help" },
-        { id: "guide", labelVi: "Hướng dẫn / Guide", labelEn: "Guide & Tips" },
-        { id: "showcase", labelVi: "Showcase & Media", labelEn: "Showcase" },
-        { id: "poll", labelVi: "Bình chọn / Poll", labelEn: "Poll" },
-        { id: "event", labelVi: "Sự kiện", labelEn: "Event" },
+        { id: "discussion", label: t("hub.postTypeDiscussion") },
+        { id: "question", label: t("hub.postTypeQuestion") },
+        { id: "guide", label: t("hub.postTypeGuide") },
+        { id: "showcase", label: t("hub.postTypeShowcase") },
+        { id: "poll", label: t("hub.postTypePoll") },
+        { id: "event", label: t("hub.postTypeEvent") },
     ] as const;
 
     return (
@@ -65,7 +58,7 @@ export const CreateThreadModal = ({
                 <div className="flex items-center justify-between border-b border-divider-primary pb-3">
                     <span className="font-extrabold text-sm text-text uppercase tracking-tight flex items-center gap-2">
                         <FontAwesomeIcon icon={faPen} className="text-primary text-xs" />
-                        <span>{isVi ? `Đăng bài trong ${communityName}` : `Create Post in ${communityName}`}</span>
+                        <span>{t("hub.createPostInTitle", { name: communityName })}</span>
                     </span>
                     <button
                         type="button"
@@ -96,7 +89,7 @@ export const CreateThreadModal = ({
                                                 : "bg-surface-inner border-divider-primary text-text-muted hover:text-text"
                                         }`}
                                     >
-                                        {isVi ? opt.labelVi : opt.labelEn}
+                                        {opt.label}
                                     </button>
                                 );
                             })}
@@ -139,14 +132,14 @@ export const CreateThreadModal = ({
                             className="px-2.5 py-1 rounded-[4px] border border-divider-primary text-xs font-semibold text-text-muted hover:text-text cursor-pointer flex items-center gap-1.5"
                         >
                             <FontAwesomeIcon icon={faImages} className="text-[11px]" />
-                            <span>Image</span>
+                            <span>{t("hub.attachImage")}</span>
                         </button>
                         <button
                             type="button"
                             className="px-2.5 py-1 rounded-[4px] border border-divider-primary text-xs font-semibold text-text-muted hover:text-text cursor-pointer flex items-center gap-1.5"
                         >
                             <FontAwesomeIcon icon={faLink} className="text-[11px]" />
-                            <span>Link</span>
+                            <span>{t("hub.attachLink")}</span>
                         </button>
                     </div>
 

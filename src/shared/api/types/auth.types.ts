@@ -1,0 +1,186 @@
+export interface AuthRegisterDto {
+    email: string;
+    password: string;
+}
+
+export interface AuthLoginDto {
+    email: string;
+    password: string;
+}
+
+export interface AuthForgotPasswordDto {
+    email: string;
+}
+
+export interface AuthResetPasswordDto {
+    token: string;
+    newPassword: string;
+}
+
+export interface AuthResendVerificationDto {
+    email: string;
+}
+
+export interface AuthGoogleLoginDto {
+    idToken?: string;
+    credential?: string;
+    accessToken?: string;
+}
+
+export interface AuthLoginResponse {
+    accessToken?: string;
+    token?: string;
+    user?: UserProfileDto;
+    [key: string]: unknown;
+}
+
+export interface UserProfileDto {
+    id: string;
+    username: string;
+    name: string;
+    displayName?: string;
+    avatarUrl?: string;
+    avatar?: string;
+    customAvatar?: string;
+    coverUrl?: string;
+    bio?: string | Record<string, unknown> | unknown[];
+    gear?: Record<string, string>;
+    rank?: string;
+    status?: string;
+    archived?: boolean;
+    platformStatus?: number;
+    isVerified?: boolean;
+    isEmailVerified?: boolean;
+    createdAt?: string;
+    updatedAt?: string;
+}
+
+export interface CheckUsernameResponseDto {
+    username: string;
+    exists: boolean;
+    available: boolean;
+}
+
+export interface UpdateProfileDto {
+    username?: string;
+    name?: string;
+    bio?: string | Record<string, unknown> | unknown[] | null;
+    avatarUrl?: string;
+    coverUrl?: string;
+    gear?: Record<string, string>;
+    status?: string;
+}
+
+export interface UserSessionDto {
+    id: string;
+    user_id: string;
+    userAgent?: string;
+    ip_address?: string;
+    token_hash?: string;
+    token_version?: number;
+    expires_at?: string;
+    revoked_at?: string | null;
+    created_at?: string;
+    browser?: string;
+    os?: string;
+    device?: string;
+    ip?: string;
+    isCurrent?: boolean;
+    isRevoked?: boolean;
+    lastActive?: string;
+}
+
+export interface UserSessionsResponseDto {
+    active?: UserSessionDto[];
+    history?: UserSessionDto[];
+}
+
+export interface ChangePasswordDto {
+    oldPassword: string;
+    newPassword: string;
+}
+
+export interface ChangeEmailDto {
+    newEmail: string;
+    currentPassword: string;
+}
+
+export type FeedbackType = "bug" | "idea";
+export type FeedbackStatus = "open" | "reviewed" | "resolved";
+
+export interface CreateFeedbackDto {
+    type: FeedbackType;
+    title: string;
+    description: string;
+}
+
+export interface FeedbackDto {
+    id: string;
+    userId?: string | null;
+    type: FeedbackType;
+    title: string;
+    description: string;
+    status: FeedbackStatus;
+    adminNote?: string | null;
+    createdAt: string;
+    updatedAt: string;
+}
+
+export interface SystemAnnouncementDto {
+    title: string;
+    content: string;
+    recipientId?: string;
+    link?: string;
+}
+
+export type UserSettingsTheme = "system" | "light" | "dark";
+export type UserSettingsLanguage = "vi" | "en";
+export type UserSettingsProfileVisibility = "public" | "community" | "private";
+export type UserSettingsFeedSorting = "hot" | "new" | "top";
+
+export interface UserSettingsNotificationDto {
+    email?: boolean;
+    push?: boolean;
+    comment?: boolean;
+    reply?: boolean;
+    like?: boolean;
+    mention?: boolean;
+    community?: boolean;
+}
+
+export interface UserSettingsPrivacyDto {
+    profileVisibility?: UserSettingsProfileVisibility;
+    onlineStatus?: boolean;
+    allowMessages?: boolean;
+    allowMentions?: boolean;
+}
+
+export interface UserSettingsContentDto {
+    showNsfw?: boolean;
+    autoplayMedia?: boolean;
+    defaultFeedSorting?: UserSettingsFeedSorting;
+}
+
+export interface UserSettingsDto {
+    id?: string;
+    userId?: string;
+    theme?: UserSettingsTheme;
+    language?: UserSettingsLanguage;
+    notifications?: UserSettingsNotificationDto;
+    privacy?: UserSettingsPrivacyDto;
+    content?: UserSettingsContentDto;
+    quickAccessSlugs?: string[];
+    followedGameSlugs?: string[];
+    createdAt?: string;
+    updatedAt?: string;
+}
+
+export interface UpdateUserSettingsDto {
+    theme?: UserSettingsTheme;
+    language?: UserSettingsLanguage;
+    notifications?: UserSettingsNotificationDto;
+    privacy?: UserSettingsPrivacyDto;
+    content?: UserSettingsContentDto;
+    quickAccessSlugs?: string[];
+    followedGameSlugs?: string[];
+}

@@ -1,17 +1,7 @@
 import { useMemo } from "react";
 import { useTranslation } from "@/shared/hooks/useTranslate";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import {
-    faShieldHalved,
-    faArrowRight,
-    faGavel,
-    faTriangleExclamation,
-    faCheckCircle,
-    faFlag,
-    faUsers,
-    faGear,
-    faPlus,
-} from "@fortawesome/free-solid-svg-icons";
+import { AppIcon as FontAwesomeIcon } from "@/shared/components/ui/Icon";
+import { ArrowRight as faArrowRight, Gavel as faGavel, Warning as faTriangleExclamation, Flag as faFlag, Users as faUsers, Gear as faGear } from "@phosphor-icons/react";
 import {
     useCommunityMembersQuery,
     usePendingMembersQuery,
@@ -26,7 +16,6 @@ interface CommunityManageOverviewProps {
     communityId?: string;
     communityName: string;
     onNavigate: (navId: string) => void;
-    isVi: boolean;
     userRole?: "owner" | "admin" | "moderator" | "member";
     totalMembers?: number;
     description?: string;
@@ -35,13 +24,12 @@ interface CommunityManageOverviewProps {
 
 export const CommunityManageOverview = ({
     communityId,
-    communityName,
     onNavigate,
-    isVi,
     userRole = "owner",
     totalMembers,
 }: CommunityManageOverviewProps) => {
-    const { t } = useTranslation();
+    const { t, language } = useTranslation();
+    const isVi = language === "vi";
     // TanStack queries for operational management state
     const { data: statsData } = useCommunityStatsQuery(communityId || "");
     const { data: membersData } = useCommunityMembersQuery(communityId || "");
@@ -62,7 +50,11 @@ export const CommunityManageOverview = ({
     const postsCount = postsData
         ? Array.isArray(postsData)
             ? postsData.length
-            : (postsData as { items?: unknown[] }).items?.length || 0
+            : (postsData as { meta?: { total?: number } }).meta?.total ??
+              (postsData as { total?: number }).total ??
+              (postsData as { data?: unknown[] }).data?.length ??
+              (postsData as { items?: unknown[] }).items?.length ??
+              0
         : 0;
 
     const isOwnerOrAdmin = userRole === "owner" || userRole === "admin";
@@ -82,7 +74,7 @@ export const CommunityManageOverview = ({
         attentionItems.push({
             id: "att-reports",
             severity: "high" as const,
-            label: isVi ? `${reportsCount} báo cáo vi phạm đang chờ xử lý` : `${reportsCount} reports waiting for review`,
+            label: t("hub.reportsWaitingLabel", { count: reportsCount }),
             desc: t('hub.communitymanageoverview_136'),
             action: () => onNavigate("manage-reports"),
             actionText: t('hub.communitymanageoverview_137'),
@@ -93,7 +85,7 @@ export const CommunityManageOverview = ({
         attentionItems.push({
             id: "att-pending",
             severity: "medium" as const,
-            label: isVi ? `${pendingCount} yêu cầu thành viên đang chờ duyệt` : `${pendingCount} pending member requests`,
+            label: t("hub.pendingRequestsLabel", { count: pendingCount }),
             desc: t('hub.communitymanageoverview_141'),
             action: () => onNavigate("manage-moderation"),
             actionText: t('hub.communitymanageoverview_142'),
@@ -113,30 +105,26 @@ export const CommunityManageOverview = ({
         rawReportsList.slice(0, 3).forEach((r) => {
             items.push({
                 id: `rep-${r.id}`,
-                text: isVi
-                    ? `Báo cáo mới: ${r.reason || "Vi phạm quy tắc"}`
-                    : `New report: ${r.reason || "Rule violation"}`,
-                time: r.createdAt ? new Date(r.createdAt).toLocaleDateString(isVi ? "vi-VN" : "en-US") : "Gần đây",
-                actionLabel: isVi ? "Xem báo cáo" : "View report",
+                text: t("hub.recentNewReport", { reason: r.reason || t("hub.defaultRuleViolation") }),
+                time: r.createdAt ? new Date(r.createdAt).toLocaleDateString(isVi ? "vi-VN" : "en-US") : t("hub.communitymanagemoderation_83"),
+                actionLabel: t("hub.viewReport"),
                 onAction: () => onNavigate("manage-reports"),
             });
         });
 
         pendingList.slice(0, 2).forEach((p) => {
-            const name = p.user?.name || p.user?.username || (p.userId ? `User ${p.userId.slice(0, 6)}` : "Thành viên");
+            const name = p.user?.name || p.user?.username || (p.userId ? t("hub.userWithId", { id: p.userId.slice(0, 6) }) : t("hub.memberFallback"));
             items.push({
                 id: `pend-${p.userId}`,
-                text: isVi
-                    ? `${name} đã gửi yêu cầu tham gia cộng đồng`
-                    : `${name} requested to join the community`,
-                time: p.joinedAt ? new Date(p.joinedAt).toLocaleDateString(isVi ? "vi-VN" : "en-US") : "Gần đây",
-                actionLabel: isVi ? "Xét duyệt" : "Review",
+                text: t("hub.recentJoinRequest", { name }),
+                time: p.joinedAt ? new Date(p.joinedAt).toLocaleDateString(isVi ? "vi-VN" : "en-US") : t("hub.communitymanagemoderation_83"),
+                actionLabel: t("hub.reviewAction"),
                 onAction: () => onNavigate("manage-moderation"),
             });
         });
 
         return items;
-    }, [rawReportsList, pendingList, isVi, onNavigate]);
+    }, [rawReportsList, pendingList, isVi, onNavigate, t]);
 
     return (
         <div className="w-full flex flex-col gap-6 text-text select-none animate-fade-in pb-10">
@@ -173,7 +161,7 @@ export const CommunityManageOverview = ({
             {/* 2. COMPACT OVERVIEW STRIP (Not massive cards, dense & readable) */}
             <div className="p-3.5 rounded-[8px] bg-surface-inner/60 border border-border/60">
                 <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-text-faint pb-2 mb-2 border-b border-border/40">
-                    {isVi ? "TỔNG QUAN CỘNG ĐỒNG" : "COMMUNITY OVERVIEW"}
+                    {t("hub.overviewSectionTitle")}
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 font-mono">
                     <div className="flex flex-col">
@@ -215,7 +203,7 @@ export const CommunityManageOverview = ({
 
                     <div className="flex flex-col">
                         <span className="text-lg font-black text-primary leading-tight">
-                            {postsCount || 48}
+                            {postsCount}
                         </span>
                         <span className="text-[11px] text-text-muted font-sans mt-0.5">
                             {t('hub.communitymanageoverview_158')}
@@ -230,7 +218,7 @@ export const CommunityManageOverview = ({
                     <div className="flex items-center justify-between">
                         <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-rose-400 flex items-center gap-1.5">
                             <FontAwesomeIcon icon={faTriangleExclamation} />
-                            <span>{isVi ? "CẦN XỬ LÝ" : "NEEDS ATTENTION"}</span>
+                            <span>{t("hub.needsAttentionTitle")}</span>
                         </span>
                         <span className="text-[10px] font-mono text-text-faint">
                             {attentionItems.length} {t('hub.communitymanageoverview_159')}
@@ -272,9 +260,9 @@ export const CommunityManageOverview = ({
             {/* 4. QUICK ACTIONS */}
             <div className="flex flex-col gap-2.5">
                 <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-text-faint">
-                    {isVi ? "THAO TÁC NHANH" : "QUICK ACTIONS"}
+                    {t("hub.quickActionsTitle")}
                 </span>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                <div className={`grid grid-cols-2 ${isOwnerOrAdmin ? "sm:grid-cols-4" : "sm:grid-cols-3"} gap-2.5`}>
                     <button
                         type="button"
                         onClick={() => onNavigate("manage-moderation")}
@@ -329,23 +317,25 @@ export const CommunityManageOverview = ({
                         </div>
                     </button>
 
-                    <button
-                        type="button"
-                        onClick={() => onNavigate("manage-settings")}
-                        className="p-3 rounded-[6px] bg-surface-inner/60 hover:bg-surface-hover/80 border border-border/50 hover:border-primary/50 text-left transition-all cursor-pointer flex items-center gap-3 group"
-                    >
-                        <div className="w-8 h-8 rounded-[4px] bg-sky-500/10 text-sky-400 flex items-center justify-center shrink-0">
-                            <FontAwesomeIcon icon={faGear} className="text-xs" />
-                        </div>
-                        <div className="flex flex-col min-w-0 leading-tight">
-                            <span className="text-xs font-bold text-text group-hover:text-primary transition-colors">
-                                {t('hub.communitymanageoverview_167')}
-                            </span>
-                            <span className="text-[10px] text-text-muted mt-0.5 truncate">
-                                {t('hub.communitymanageoverview_168')}
-                            </span>
-                        </div>
-                    </button>
+                    {isOwnerOrAdmin && (
+                        <button
+                            type="button"
+                            onClick={() => onNavigate("manage-settings")}
+                            className="p-3 rounded-[6px] bg-surface-inner/60 hover:bg-surface-hover/80 border border-border/50 hover:border-primary/50 text-left transition-all cursor-pointer flex items-center gap-3 group"
+                        >
+                            <div className="w-8 h-8 rounded-[4px] bg-sky-500/10 text-sky-400 flex items-center justify-center shrink-0">
+                                <FontAwesomeIcon icon={faGear} className="text-xs" />
+                            </div>
+                            <div className="flex flex-col min-w-0 leading-tight">
+                                <span className="text-xs font-bold text-text group-hover:text-primary transition-colors">
+                                    {t('hub.communitymanageoverview_167')}
+                                </span>
+                                <span className="text-[10px] text-text-muted mt-0.5 truncate">
+                                    {t('hub.communitymanageoverview_168')}
+                                </span>
+                            </div>
+                        </button>
+                    )}
                 </div>
             </div>
 
@@ -353,7 +343,7 @@ export const CommunityManageOverview = ({
             <div className="flex flex-col gap-2.5">
                 <div className="flex items-center justify-between">
                     <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-text-faint">
-                        {isVi ? "HOẠT ĐỘNG GẦN ĐÂY" : "RECENT ACTIVITY"}
+                        {t("hub.recentActivityTitle")}
                     </span>
                     <button
                         type="button"
@@ -367,8 +357,8 @@ export const CommunityManageOverview = ({
 
                 {recentActivity.length === 0 ? (
                     <div className="py-8 px-4 text-center text-text-muted text-xs bg-surface-inner/40 rounded-[6px] border border-border/60">
-                        <p className="font-semibold text-text">{isVi ? "Chưa có hoạt động quản trị gần đây" : "No recent moderation activity"}</p>
-                        <p className="text-[11px] text-text-faint mt-1">{isVi ? "Các báo cáo và yêu cầu gia nhập mới sẽ xuất hiện tại đây." : "New reports and join requests will appear here."}</p>
+                        <p className="font-semibold text-text">{t("hub.noRecentActivityTitle")}</p>
+                        <p className="text-[11px] text-text-faint mt-1">{t("hub.noRecentActivityDesc")}</p>
                     </div>
                 ) : (
                     <div className="divide-y divide-border/40 border border-border/60 bg-surface-inner/40 rounded-[6px] overflow-hidden">

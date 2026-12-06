@@ -1,14 +1,26 @@
 import { createFileRoute } from '@tanstack/react-router';
-import { z } from 'zod';
+import { normalizeTabCategory } from '@/features/search/types';
 
-const searchSchema = z.object({
-    q: z.string().optional().catch(''),
-    tab: z.enum(['all', 'games', 'communities', 'posts', 'users']).optional().catch('all'),
-    type: z.enum(['all', 'games', 'communities', 'posts', 'users']).optional().catch('all'),
-    page: z.number().optional().catch(1),
-    size: z.number().optional().catch(10),
-});
+function parseTab(val: unknown): 'all' | 'games' | 'communities' | 'posts' | 'users' {
+    return typeof val === 'string' ? normalizeTabCategory(val) : 'all';
+}
+
+function parsePositiveInt(val: unknown, fallback: number, max?: number): number {
+    const num = typeof val === 'number' ? val : Number(val);
+    if (!Number.isFinite(num) || num < 1) return fallback;
+    const floored = Math.floor(num);
+    return max ? Math.min(max, floored) : floored;
+}
 
 export const Route = createFileRoute('/_layout/search')({
-    validateSearch: (search: Record<string, unknown>) => searchSchema.parse(search),
+    validateSearch: (search: Record<string, unknown>) => {
+        const resolvedTab = parseTab(search.type ?? search.tab);
+        return {
+            q: typeof search.q === 'string' ? search.q : '',
+            tab: resolvedTab,
+            type: resolvedTab,
+            page: parsePositiveInt(search.page, 1),
+            size: parsePositiveInt(search.size, 10, 50),
+        };
+    },
 });

@@ -28,6 +28,7 @@ export interface BioPreset {
     id: string;
     name: BioPresetName;
     description: string;
+    descriptionKey?: string;
     badge: string;
     document: BioDocument;
 }

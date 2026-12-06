@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from "react";
-import { Lock, Sparkles, Check, Plus, Gamepad2 } from "lucide-react";
+import { Lock, Check, Plus, GameController as Gamepad2 } from "@phosphor-icons/react";
 import { useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import type { CommunityData } from "../types";
@@ -7,6 +7,8 @@ import { formatCompactNumber } from "../constants";
 import { useCommunitiesStore } from "../store/useCommunitiesStore";
 import { useAuthStore } from "@/features/auth";
 import { useTranslation } from "@/shared/hooks/useTranslate";
+import { toast } from "@/shared/store/useToastStore";
+import { formatCommunityTags, isCommunityJoinedMatch } from "../utils/communityHelpers";
 
 interface CommunityListRowProps {
     community: CommunityData;
@@ -22,42 +24,16 @@ export const CommunityListRow: React.FC<CommunityListRowProps> = ({ community })
     const user = useAuthStore((state) => state.user);
     const requireVerifiedEmail = useAuthStore((state) => state.requireVerifiedEmail);
 
-    const isJoined = Boolean(
-        community.joined ||
-        joinedCommunityIds.some(
-            (jid) =>
-                String(jid).toLowerCase() === String(community.id).toLowerCase() ||
-                (community.slug && String(jid).toLowerCase() === String(community.slug).toLowerCase())
-        )
-    );
+    const isJoined = isCommunityJoinedMatch(community, joinedCommunityIds);
 
     const logoUrl = community.logo || community.avatarUrl || community.backdrop || community.bannerUrl;
     const [logoError, setLogoError] = useState(false);
+    const [isJoining, setIsJoining] = useState(false);
 
-    // Format tags: eliminate "indie", strip existing '#', fallback to category if empty
-    const tagsList = useMemo(() => {
-        const rawTags: string[] = [];
-        if (Array.isArray(community.tags)) {
-            community.tags.forEach((t) => {
-                if (typeof t === "string") {
-                    t.split(",").forEach((sub) => {
-                        const trimmed = sub.trim();
-                        if (trimmed) rawTags.push(trimmed);
-                    });
-                }
-            });
-        }
-
-        const clean = rawTags
-            .map((t) => t.replace(/^#+/, "").trim())
-            .filter((t) => Boolean(t) && t.toLowerCase() !== "indie");
-
-        if (clean.length === 0 && community.category && community.category.toLowerCase() !== "indie") {
-            clean.push(community.category.toLowerCase().replace(/\s+/g, ""));
-        }
-
-        return clean;
-    }, [community.tags, community.category]);
+    const tagsList = useMemo(
+        () => formatCommunityTags(community.tags, community.category),
+        [community.tags, community.category]
+    );
 
     const handleCardClick = () => {
         navigate({
@@ -66,18 +42,28 @@ export const CommunityListRow: React.FC<CommunityListRowProps> = ({ community })
         });
     };
 
-    const handleActionClick = (e: React.MouseEvent) => {
+    const handleActionClick = async (e: React.MouseEvent) => {
         e.stopPropagation();
         if (isJoined) {
             handleCardClick();
-        } else {
-            if (!user) {
-                navigate({ to: "/auth" });
-                return;
+            return;
+        }
+        if (isJoining) return;
+        if (!user) {
+            navigate({ to: "/auth" });
+            return;
+        }
+        if (!requireVerifiedEmail(t("community.verifyEmailJoin"))) return;
+        setIsJoining(true);
+        try {
+            const ok = await toggleJoin(community.id);
+            if (ok) {
+                await queryClient.invalidateQueries({ queryKey: ["communities"] });
+            } else {
+                toast.error(t("community.joinError", { defaultValue: "Không thể tham gia cộng đồng lúc này. Vui lòng thử lại." }));
             }
-            if (!requireVerifiedEmail("tham gia cộng đồng")) return;
-            toggleJoin(community.id);
-            void queryClient.invalidateQueries({ queryKey: ["communities"] });
+        } finally {
+            setIsJoining(false);
         }
     };
 
@@ -114,17 +100,10 @@ export const CommunityListRow: React.FC<CommunityListRowProps> = ({ community })
                             {community.name}
                         </h3>
 
-                        {community.featured && (
-                            <span className="font-sans text-[10px] font-bold text-black bg-amber-400 px-2 py-0.5 rounded-md flex items-center gap-0.5 shadow-sm">
-                                <Sparkles className="w-2.5 h-2.5 text-black" />
-                                HOT
-                            </span>
-                        )}
-
                         {community.isLocked && (
                             <span className="font-sans text-[10px] font-bold text-white bg-rose-600 px-2 py-0.5 rounded-md flex items-center gap-0.5 shadow-sm">
                                 <Lock className="w-2.5 h-2.5" />
-                                LOCKED
+                                {t("community.lockedBadge")}
                             </span>
                         )}
                     </div>
@@ -149,11 +128,11 @@ export const CommunityListRow: React.FC<CommunityListRowProps> = ({ community })
             <div className="flex items-center gap-3 shrink-0">
                 <div className="hidden md:flex flex-col items-end text-xs leading-tight">
                     <span className="text-white font-medium">
-                        {formatCompactNumber(memberCount)} <span className="text-white/50 text-[11px]">{t("community.membersCount", { defaultValue: "thành viên" })}</span>
+                        {formatCompactNumber(memberCount)} <span className="text-white/50 text-[11px]">{t("community.membersCount")}</span>
                     </span>
                     <span className="text-[11px] text-emerald-400 font-medium flex items-center gap-1 mt-0.5">
                         <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                        <span>{formatCompactNumber(onlineCount)} {t("community.onlineCount", { defaultValue: "online" })}</span>
+                        <span>{formatCompactNumber(onlineCount)} {t("community.onlineCount")}</span>
                     </span>
                 </div>
 
@@ -165,16 +144,17 @@ export const CommunityListRow: React.FC<CommunityListRowProps> = ({ community })
                             className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-white/10 hover:bg-white/15 rounded-full cursor-pointer transition-colors"
                         >
                             <Check className="w-3.5 h-3.5" />
-                            <span>{t("community.joinedButton", { defaultValue: "Đã tham gia" })}</span>
+                            <span>{t("community.joinedButton")}</span>
                         </button>
                     ) : (
                         <button
                             type="button"
+                            disabled={isJoining}
                             onClick={handleActionClick}
-                            className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold text-white bg-primary hover:bg-primary-hover rounded-full cursor-pointer shadow-sm transition-colors"
+                            className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold text-white bg-primary hover:bg-primary-hover disabled:opacity-60 rounded-full cursor-pointer shadow-sm transition-colors"
                         >
                             <Plus className="w-3.5 h-3.5" />
-                            <span>{t("community.join", { defaultValue: "Tham gia" })}</span>
+                            <span>{t("community.join")}</span>
                         </button>
                     )}
                 </div>

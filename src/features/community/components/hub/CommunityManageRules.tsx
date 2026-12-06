@@ -1,17 +1,9 @@
 import { useTranslation } from "@/shared/hooks/useTranslate";
-import { useState } from "react";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import {
-    faArrowUp,
-    faArrowDown,
-    faPenToSquare,
-    faTrashCan,
-    faPlus,
-    faCheck,
-    faXmark,
-    faCircleCheck,
-    faCircleInfo,
-} from "@fortawesome/free-solid-svg-icons";
+import { useState, useCallback } from "react";
+import { AppIcon as FontAwesomeIcon } from "@/shared/components/ui/Icon";
+import { ArrowUp as faArrowUp, ArrowDown as faArrowDown, NotePencil as faPenToSquare, Trash as faTrashCan, Plus as faPlus, Check as faCheck, X as faXmark, CheckCircle as faCircleCheck, Info as faCircleInfo, FloppyDisk as faFloppyDisk, CircleNotch as faSpinner, Warning as faTriangleExclamation } from "@phosphor-icons/react";
+import { useUpdateCommunityMutation } from "@/shared/api/useQueries";
+import { parseCommunityRules, useTimedToast } from "../../utils/communityHelpers";
 
 export interface CommunityRule {
     id: string;
@@ -20,42 +12,66 @@ export interface CommunityRule {
 }
 
 interface CommunityManageRulesProps {
+    communityId?: string;
     communityName: string;
-    isVi: boolean;
+    initialRules?: string;
 }
 
+const MAX_RULES_JSON_LENGTH = 2000;
+
 export const CommunityManageRules = ({
+    communityId,
     communityName,
-    isVi,
+    initialRules,
 }: CommunityManageRulesProps) => {
     const { t } = useTranslation();
-    const [rules, setRules] = useState<CommunityRule[]>([
-        {
-            id: "rule-1",
-            title: t('hub.communitymanagerules_170'),
-            description: t('hub.communitymanagerules_171'),
-        },
-        {
-            id: "rule-2",
-            title: t('hub.communitymanagerules_172'),
-            description: t('hub.communitymanagerules_173'),
-        },
-        {
-            id: "rule-3",
-            title: t('hub.communitymanagerules_174'),
-            description: t('hub.communitymanagerules_175'),
-        },
-        {
-            id: "rule-4",
-            title: t('hub.communitymanagerules_176'),
-            description: t('hub.communitymanagerules_177'),
-        },
-        {
-            id: "rule-5",
-            title: t('hub.communitymanagerules_178'),
-            description: t('hub.communitymanagerules_179'),
-        },
-    ]);
+    const updateCommunityMutation = useUpdateCommunityMutation();
+
+    const parseInitialRules = useCallback((): CommunityRule[] => {
+        const parsed = parseCommunityRules(initialRules);
+        if (parsed && parsed.length > 0) {
+            return parsed;
+        }
+        return [
+            {
+                id: "rule-1",
+                title: t('hub.communitymanagerules_170'),
+                description: t('hub.communitymanagerules_171'),
+            },
+            {
+                id: "rule-2",
+                title: t('hub.communitymanagerules_172'),
+                description: t('hub.communitymanagerules_173'),
+            },
+            {
+                id: "rule-3",
+                title: t('hub.communitymanagerules_174'),
+                description: t('hub.communitymanagerules_175'),
+            },
+            {
+                id: "rule-4",
+                title: t('hub.communitymanagerules_176'),
+                description: t('hub.communitymanagerules_177'),
+            },
+            {
+                id: "rule-5",
+                title: t('hub.communitymanagerules_178'),
+                description: t('hub.communitymanagerules_179'),
+            },
+        ];
+    }, [initialRules, t]);
+
+    const [rules, setRules] = useState<CommunityRule[]>(parseInitialRules);
+    const [prevInitialRules, setPrevInitialRules] = useState(initialRules);
+    const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+
+    if (initialRules !== prevInitialRules) {
+        setPrevInitialRules(initialRules);
+        if (initialRules) {
+            setRules(parseInitialRules());
+            setHasUnsavedChanges(false);
+        }
+    }
 
     // Inline edit state
     const [editingRuleId, setEditingRuleId] = useState<string | null>(null);
@@ -67,11 +83,30 @@ export const CommunityManageRules = ({
     const [newTitle, setNewTitle] = useState("");
     const [newDescription, setNewDescription] = useState("");
 
-    const [toastMessage, setToastMessage] = useState<string | null>(null);
+    const { message: toastMessage, isError: toastIsError, showToast, clearToast } = useTimedToast(3000);
 
-    const showToast = (msg: string) => {
-        setToastMessage(msg);
-        setTimeout(() => setToastMessage(null), 3000);
+    const handlePersistRules = async (rulesToSave: CommunityRule[]) => {
+        if (!communityId) return;
+        const serialized = JSON.stringify(rulesToSave);
+        if (serialized.length > MAX_RULES_JSON_LENGTH) {
+            showToast(
+                t("hub.toastRulesTooLong", {
+                    defaultValue: `Nội dung nội quy vượt quá giới hạn ${MAX_RULES_JSON_LENGTH} ký tự (${serialized.length}/${MAX_RULES_JSON_LENGTH}). Vui lòng rút gọn bớt.`,
+                }),
+                true
+            );
+            return;
+        }
+        try {
+            await updateCommunityMutation.mutateAsync({
+                id: communityId,
+                data: { rules: serialized },
+            });
+            setHasUnsavedChanges(false);
+            showToast(t("hub.toastRulesSaved"));
+        } catch {
+            showToast(t("hub.toastRulesSaveFailed"), true);
+        }
     };
 
     // Reorder Handlers
@@ -84,6 +119,7 @@ export const CommunityManageRules = ({
             copy[index] = temp;
             return copy;
         });
+        setHasUnsavedChanges(true);
         showToast(t('hub.communitymanagerules_180'));
     };
 
@@ -96,6 +132,7 @@ export const CommunityManageRules = ({
             copy[index] = temp;
             return copy;
         });
+        setHasUnsavedChanges(true);
         showToast(t('hub.communitymanagerules_181'));
     };
 
@@ -108,7 +145,10 @@ export const CommunityManageRules = ({
     };
 
     const saveEditing = (id: string) => {
-        if (!editTitle.trim()) return;
+        if (!editTitle.trim()) {
+            showToast(t("hub.ruleTitleRequired", { defaultValue: "Vui lòng nhập tiêu đề nội quy." }), true);
+            return;
+        }
         setRules((prev) =>
             prev.map((r) =>
                 r.id === id
@@ -117,6 +157,7 @@ export const CommunityManageRules = ({
             )
         );
         setEditingRuleId(null);
+        setHasUnsavedChanges(true);
         showToast(t('hub.communitymanagerules_182'));
     };
 
@@ -126,16 +167,20 @@ export const CommunityManageRules = ({
 
     // Delete Handler
     const handleDeleteRule = (id: string, title: string) => {
-        if (!window.confirm(isVi ? `Xác nhận xóa quy tắc: "${title}"?` : `Delete rule: "${title}"?`)) {
+        if (!window.confirm(t("hub.confirmDeleteRule", { title }))) {
             return;
         }
         setRules((prev) => prev.filter((r) => r.id !== id));
+        setHasUnsavedChanges(true);
         showToast(t('hub.communitymanagerules_183'));
     };
 
     // Add Handler
     const handleAddRule = () => {
-        if (!newTitle.trim()) return;
+        if (!newTitle.trim()) {
+            showToast(t("hub.ruleTitleRequired", { defaultValue: "Vui lòng nhập tiêu đề nội quy." }), true);
+            return;
+        }
         const newRuleItem: CommunityRule = {
             id: `rule-${Date.now()}`,
             title: newTitle.trim(),
@@ -145,6 +190,7 @@ export const CommunityManageRules = ({
         setNewTitle("");
         setNewDescription("");
         setIsAddingNew(false);
+        setHasUnsavedChanges(true);
         showToast(t('hub.communitymanagerules_184'));
     };
 
@@ -152,14 +198,20 @@ export const CommunityManageRules = ({
         <div className="w-full flex flex-col gap-5 animate-fade-in text-text select-none">
             {/* Toast Feedback */}
             {toastMessage && (
-                <div className="p-3 bg-primary/10 border border-primary/40 rounded-[6px] text-xs font-semibold text-primary flex items-center justify-between shadow-sm">
+                <div
+                    className={`p-3 border rounded-[6px] text-xs font-semibold flex items-center justify-between shadow-sm ${
+                        toastIsError
+                            ? "bg-rose-500/10 border-rose-500/40 text-rose-400"
+                            : "bg-primary/10 border-primary/40 text-primary"
+                    }`}
+                >
                     <div className="flex items-center gap-2">
-                        <FontAwesomeIcon icon={faCircleCheck} className="text-sm" />
+                        <FontAwesomeIcon icon={toastIsError ? faTriangleExclamation : faCircleCheck} className="text-sm" />
                         <span>{toastMessage}</span>
                     </div>
                     <button
                         type="button"
-                        onClick={() => setToastMessage(null)}
+                        onClick={clearToast}
                         className="text-text-muted hover:text-text cursor-pointer"
                     >
                         <FontAwesomeIcon icon={faXmark} />
@@ -171,28 +223,43 @@ export const CommunityManageRules = ({
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-divider-primary/40">
                 <div>
                     <h2 className="text-base sm:text-lg font-mono font-bold tracking-wider text-text uppercase">
-                        COMMUNITY RULES
+                        {t("hub.manageRulesTitle")}
                     </h2>
                     <p className="text-xs text-text-muted mt-0.5">
-                        {isVi
-                            ? `Quy định tiêu chuẩn tham gia và hành vi thảo luận cho cộng đồng ${communityName}.`
-                            : `Define participation standards and conduct rules for ${communityName}.`}
+                        {t("hub.manageRulesDesc", { name: communityName })}
                     </p>
                 </div>
 
-                {!isAddingNew && (
+                <div className="flex items-center gap-2 flex-wrap">
+                    {hasUnsavedChanges && (
+                        <span className="px-2 py-1 rounded bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[11px] font-semibold">
+                            {t("hub.unsavedChangesBadge", { defaultValue: "Chưa lưu" })}
+                        </span>
+                    )}
                     <button
                         type="button"
-                        onClick={() => {
-                            setIsAddingNew(true);
-                            setEditingRuleId(null);
-                        }}
-                        className="px-3 py-1.5 rounded-[4px] bg-primary hover:bg-primary/90 text-xs font-bold text-white flex items-center gap-1.5 transition-colors cursor-pointer"
+                        onClick={() => handlePersistRules(rules)}
+                        disabled={updateCommunityMutation.isPending}
+                        className="px-3 py-1.5 rounded-[4px] bg-primary hover:bg-primary/90 text-xs font-bold text-white flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                        title={t("hub.saveRulesTooltip")}
                     >
-                        <FontAwesomeIcon icon={faPlus} className="text-xs" />
-                        <span>{t('hub.communitymanagerules_185')}</span>
+                        <FontAwesomeIcon icon={updateCommunityMutation.isPending ? faSpinner : faFloppyDisk} className={`text-xs ${updateCommunityMutation.isPending ? "animate-spin" : ""}`} />
+                        <span>{t("hub.saveRulesBtn")}</span>
                     </button>
-                )}
+                    {!isAddingNew && (
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setIsAddingNew(true);
+                                setEditingRuleId(null);
+                            }}
+                            className="px-3 py-1.5 rounded-[4px] bg-surface-hover hover:bg-surface-hover/80 text-xs font-bold text-text flex items-center gap-1.5 transition-colors cursor-pointer"
+                        >
+                            <FontAwesomeIcon icon={faPlus} className="text-xs" />
+                            <span>{t('hub.communitymanagerules_185')}</span>
+                        </button>
+                    )}
+                </div>
             </div>
 
             {/* ORDERED RULES LIST (Inline Editing, Reorder Up/Down, Delete) */}
@@ -221,6 +288,14 @@ export const CommunityManageRules = ({
                                             type="text"
                                             value={editTitle}
                                             onChange={(e) => setEditTitle(e.target.value)}
+                                            onKeyDown={(e) => {
+                                                if (e.key === "Enter") {
+                                                    e.preventDefault();
+                                                    saveEditing(rule.id);
+                                                } else if (e.key === "Escape") {
+                                                    cancelEditing();
+                                                }
+                                            }}
                                             placeholder={t('hub.communitymanagerules_186')}
                                             className="flex-1 h-8 px-3 rounded-[4px] bg-surface-inner border border-divider-primary text-xs font-bold text-text focus:outline-none focus:border-primary"
                                         />
@@ -328,6 +403,14 @@ export const CommunityManageRules = ({
                                 type="text"
                                 value={newTitle}
                                 onChange={(e) => setNewTitle(e.target.value)}
+                                onKeyDown={(e) => {
+                                    if (e.key === "Enter") {
+                                        e.preventDefault();
+                                        handleAddRule();
+                                    } else if (e.key === "Escape") {
+                                        setIsAddingNew(false);
+                                    }
+                                }}
                                 placeholder={t('hub.communitymanagerules_194')}
                                 className="flex-1 h-8 px-3 rounded-[4px] bg-surface border border-divider-primary text-xs font-bold text-text focus:outline-none focus:border-primary"
                                 autoFocus

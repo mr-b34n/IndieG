@@ -1,10 +1,12 @@
+import { translate as defaultTranslate } from "@/shared/hooks/useTranslate";
+
 export function formatTimeAgo(
     timeAgo: string | undefined | null,
     t?: (key: string, options?: Record<string, unknown>) => string
 ): string {
-    const translate = t || ((key: string, options?: Record<string, unknown>) => (options?.defaultValue as string) || key);
+    const tr = t || defaultTranslate;
 
-    if (!timeAgo) return translate('time.justNow', { defaultValue: translate('feed.justNow', { defaultValue: 'Just now' }) });
+    if (!timeAgo) return tr("time.justNow");
 
     // Try parsing as ISO date
     const date = new Date(timeAgo);
@@ -13,29 +15,29 @@ export function formatTimeAgo(
         const diffInSeconds = Math.floor((now.getTime() - date.getTime()) / 1000);
 
         if (diffInSeconds < 60) {
-            return translate('time.justNow', { defaultValue: translate('feed.justNow', { defaultValue: 'Just now' }) });
+            return tr("time.justNow");
         } else if (diffInSeconds < 3600) {
             const minutes = Math.floor(diffInSeconds / 60);
-            return translate('time.minutesAgo', { count: minutes, defaultValue: `${minutes} minute${minutes > 1 ? 's' : ''} ago` });
+            return tr("time.minutesAgo", { count: minutes });
         } else if (diffInSeconds < 86400) {
             const hours = Math.floor(diffInSeconds / 3600);
-            return translate('time.hoursAgo', { count: hours, defaultValue: `${hours} hour${hours > 1 ? 's' : ''} ago` });
+            return tr("time.hoursAgo", { count: hours });
         } else if (diffInSeconds < 2592000) {
             const days = Math.floor(diffInSeconds / 86400);
-            return translate('time.daysAgo', { count: days, defaultValue: `${days} day${days > 1 ? 's' : ''} ago` });
+            return tr("time.daysAgo", { count: days });
         } else if (diffInSeconds < 31536000) {
             const months = Math.floor(diffInSeconds / 2592000);
-            return translate('time.monthsAgo', { count: months, defaultValue: `${months} month${months > 1 ? 's' : ''} ago` });
+            return tr("time.monthsAgo", { count: months });
         } else {
             const years = Math.floor(diffInSeconds / 31536000);
-            return translate('time.yearsAgo', { count: years, defaultValue: `${years} year${years > 1 ? 's' : ''} ago` });
+            return tr("time.yearsAgo", { count: years });
         }
     }
 
     const lower = timeAgo.toLowerCase().trim();
 
     if (lower === 'vừa xong' || lower === 'just now' || lower.includes('vừa xong') || lower.includes('just now')) {
-        return translate('time.justNow', { defaultValue: translate('feed.justNow', { defaultValue: 'Just now' }) });
+        return tr("time.justNow");
     }
 
     // Match numbers and units (minute, hour, day, month, year)
@@ -45,19 +47,19 @@ export function formatTimeAgo(
         const unit = match[2].toLowerCase();
 
         if (unit.startsWith('giờ') || unit.startsWith('giờ') || unit.startsWith('hour')) {
-            return translate('time.hoursAgo', { count: num, defaultValue: `${num} hours ago` });
+            return tr("time.hoursAgo", { count: num });
         }
         if (unit.startsWith('phút') || unit.startsWith('phút') || unit.startsWith('min')) {
-            return translate('time.minutesAgo', { count: num, defaultValue: `${num} mins ago` });
+            return tr("time.minutesAgo", { count: num });
         }
         if (unit.startsWith('ngày') || unit.startsWith('ngày') || unit.startsWith('day')) {
-            return translate('time.daysAgo', { count: num, defaultValue: `${num} days ago` });
+            return tr("time.daysAgo", { count: num });
         }
         if (unit.startsWith('tháng') || unit.startsWith('tháng') || unit.startsWith('month')) {
-            return translate('time.monthsAgo', { count: num, defaultValue: `${num} months ago` });
+            return tr("time.monthsAgo", { count: num });
         }
         if (unit.startsWith('năm') || unit.startsWith('year')) {
-            return translate('time.yearsAgo', { count: num, defaultValue: `${num} years ago` });
+            return tr("time.yearsAgo", { count: num });
         }
     }
 

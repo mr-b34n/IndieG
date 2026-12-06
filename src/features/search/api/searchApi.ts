@@ -1,4 +1,5 @@
 import {
+    ApiError,
     searchApi,
     isApiEnabled,
     mapCommunityDtoToCommunityData,
@@ -126,7 +127,25 @@ export async function fetchSearchResults(
                 searchCache.set(cacheKey, { timestamp: Date.now(), data: parsed });
                 return parsed;
             }
-        } catch {
+        } catch (err) {
+            if (err instanceof ApiError && (err.status === 429 || err.status >= 500)) {
+                return {
+                    success: false,
+                    query: cleanQuery,
+                    type: normalizedTab,
+                    pagination: {
+                        page: validPage,
+                        size: validLimit,
+                        total: 0,
+                        totalPages: 0,
+                        hasMore: false,
+                    },
+                    data: { posts: [], users: [], communities: [], games: [] },
+                    meta: { totalPosts: 0, totalUsers: 0, totalCommunities: 0, totalGames: 0 },
+                    error: err.message,
+                    errorStatus: err.status,
+                };
+            }
             // Fall back gracefully to local client stores when backend is unreachable
         }
 
@@ -280,7 +299,7 @@ function parseSearchResponse(
     // 2. If backend formatted as legacy SearchResponse { data: { posts, communities, games, users }, meta: { totalPosts... } }
     if (raw.data && typeof raw.data === "object" && !Array.isArray(raw.data) && (raw.data as Record<string, unknown>).posts) {
         const existingData = raw.data as Record<string, unknown>;
-        const posts = Array.isArray(existingData.posts) ? existingData.posts.map(mapPostDtoToPost) : [];
+        const posts = Array.isArray(existingData.posts) ? existingData.posts.map((p) => mapPostDtoToPost(p as Parameters<typeof mapPostDtoToPost>[0])) : [];
         const communities = Array.isArray(existingData.communities)
             ? existingData.communities.map(mapCommunityDtoToCommunityData).filter((c) => !isGenericTestCommunity(c))
             : [];

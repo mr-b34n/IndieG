@@ -1,49 +1,49 @@
-import React, { useState, useEffect } from 'react';
-import { useNavigate, useSearch } from '@tanstack/react-router';
+import React, { useState, useEffect, useRef } from "react";
+import { useNavigate, useSearch } from "@tanstack/react-router";
 import {
     Palette,
-    Gamepad2,
+    GameController as Gamepad2,
     Bell,
     Shield,
     ShieldCheck,
-    MessageSquarePlus,
-} from 'lucide-react';
-import { useThemeStore } from '@/shared/store/useThemeStore';
-import { useGameStore } from '@/features/game';
-import { useAuthStore, checkPasswordRequirements } from '@/features/auth';
-import { authApi, profilesApi, usersApi } from '@/shared/api';
+    ChatCircleDots,
+} from "@phosphor-icons/react";
+import { ENABLE_LANGUAGE_SWITCH, useThemeStore } from "@/shared/store/useThemeStore";
+import { useGameStore } from "@/features/game";
+import { useAuthStore } from "@/features/auth";
 import {
-    useUserSessionsQuery,
-    useRevokeSessionMutation,
-    useRevokeAllSessionsMutation,
     useUserSettingsQuery,
     useUpdateUserSettingsMutation,
-} from '@/shared/api/useQueries';
-import type { UserSettingsTheme } from '@/shared/api/types';
-import { useTranslation } from '@/shared/hooks/useTranslate';
-import { useDocumentTitle } from '@/shared/hooks/useDocumentTitle';
-import type { SettingsTab, BlockedUser, NavTabItem } from '../types';
-import { VALID_SETTINGS_TABS } from '../types';
-import { SettingsSidebar } from './SettingsSidebar';
-import { GeneralSettingsTab } from './tabs/GeneralSettingsTab';
-import { QuickAccessSettingsTab } from './tabs/QuickAccessSettingsTab';
-import { PrivacySettingsTab } from './tabs/PrivacySettingsTab';
-import { NotificationsSettingsTab } from './tabs/NotificationsSettingsTab';
-import { AccountSettingsTab } from './tabs/AccountSettingsTab';
-import { FeedbackSettingsTab } from './tabs/FeedbackSettingsTab';
+    useBlockedUsersQuery,
+    useUnblockTargetUserMutation,
+} from "@/shared/api/useQueries";
+import type { UserSettingsTheme } from "@/shared/api/types";
+import { useTranslation } from "@/shared/hooks/useTranslate";
+import { useDocumentTitle } from "@/shared/hooks/useDocumentTitle";
+import { toast } from "@/shared/store/useToastStore";
+import type { SettingsTab, BlockedUser, NavTabItem } from "../types";
+import { VALID_SETTINGS_TABS } from "../types";
+import { useAccountSecurity } from "../hooks/useAccountSecurity";
+import { useFeedbackSettings } from "../hooks/useFeedbackSettings";
+import { SettingsSidebar } from "./SettingsSidebar";
+import { GeneralSettingsTab } from "./tabs/GeneralSettingsTab";
+import { QuickAccessSettingsTab } from "./tabs/QuickAccessSettingsTab";
+import { PrivacySettingsTab } from "./tabs/PrivacySettingsTab";
+import { NotificationsSettingsTab } from "./tabs/NotificationsSettingsTab";
+import { AccountSettingsTab } from "./tabs/AccountSettingsTab";
+import { FeedbackSettingsTab } from "./tabs/FeedbackSettingsTab";
 
 export function SettingsPage() {
     const navigate = useNavigate();
     const searchParams = useSearch({ strict: false }) as { tab?: string };
     const { t } = useTranslation();
-    useDocumentTitle(t('common.settings', { defaultValue: 'Cài đặt' }));
+    useDocumentTitle(t("common.settings", { defaultValue: "Cài đặt" }));
 
-    const authStore = useAuthStore();
-    const isLoggedIn = !!authStore.user;
+    const user = useAuthStore((state) => state.user);
+    const authLoading = useAuthStore((state) => state.loading);
+    const isLoggedIn = !!user;
 
     const rawTab = searchParams?.tab as string | undefined;
-
-    // Map legacy tab URLs gracefully
     let resolvedTab: SettingsTab = "general";
     if (rawTab === "danger") {
         resolvedTab = "account";
@@ -54,9 +54,19 @@ export function SettingsPage() {
     }
 
     const activeTab: SettingsTab =
-        !authStore.loading && !isLoggedIn && resolvedTab !== "general" && resolvedTab !== "feedback"
+        !authLoading && !isLoggedIn && resolvedTab !== "general" && resolvedTab !== "feedback"
             ? "general"
             : resolvedTab;
+
+    useEffect(() => {
+        if (!authLoading && !isLoggedIn && rawTab && activeTab !== rawTab) {
+            navigate({
+                to: "/settings",
+                search: { tab: activeTab } as Record<string, unknown>,
+                replace: true,
+            });
+        }
+    }, [authLoading, isLoggedIn, rawTab, activeTab, navigate]);
 
     const handleTabChange = (tab: SettingsTab) => {
         navigate({
@@ -66,36 +76,8 @@ export function SettingsPage() {
         });
     };
 
-    const { data: remoteSessions, isLoading: sessionsLoading } = useUserSessionsQuery();
-    const revokeSessionMutation = useRevokeSessionMutation();
-    const revokeAllSessionsMutation = useRevokeAllSessionsMutation();
-    const [revokingSessionId, setRevokingSessionId] = useState<string | null>(null);
-    const [isRevokingAll, setIsRevokingAll] = useState(false);
-
-    const handleRevokeSession = async (sessionId: string) => {
-        try {
-            setRevokingSessionId(sessionId);
-            await revokeSessionMutation.mutateAsync(sessionId);
-        } catch (err) {
-            console.error("Failed to revoke session:", err);
-        } finally {
-            setRevokingSessionId(null);
-        }
-    };
-
-    const handleRevokeAllOtherSessions = async () => {
-        if (!window.confirm(t('settings.account.confirmRevokeAll', { defaultValue: 'Bạn có chắc muốn thu hồi tất cả các phiên đăng nhập khác không?' }))) {
-            return;
-        }
-        try {
-            setIsRevokingAll(true);
-            await revokeAllSessionsMutation.mutateAsync();
-        } catch (err) {
-            console.error("Failed to revoke all sessions:", err);
-        } finally {
-            setIsRevokingAll(false);
-        }
-    };
+    const accountSecurity = useAccountSecurity(isLoggedIn && activeTab === "account", t);
+    const feedbackSettings = useFeedbackSettings(isLoggedIn, activeTab === "feedback", t);
 
     const theme = useThemeStore((state) => state.theme);
     const themeMode = useThemeStore((state) => state.mode);
@@ -103,138 +85,331 @@ export function SettingsPage() {
     const language = useThemeStore((state) => state.language);
     const toggleLanguage = useThemeStore((state) => state.toggleLanguage);
 
-    // Sync settings with Backend API (/users/me/settings)
-    const { data: userSettings } = useUserSettingsQuery();
+    const { data: userSettings } = useUserSettingsQuery({ enabled: isLoggedIn });
     const updateSettingsMutation = useUpdateUserSettingsMutation();
 
-    // 1. Quick Access
+    const pendingSettingsCountRef = useRef(0);
+    const themeReqIdRef = useRef(0);
+    const privacyReqIdRef = useRef(0);
+    const notifReqIdRef = useRef(0);
+    const quickAccessSuccessTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+    const normalizeSlug = (slug: string) => slug.trim().toLowerCase();
+
     const quickAccessSlugs = useGameStore((state) => state.quickAccessSlugs);
     const setQuickAccessSlugs = useGameStore((state) => state.setQuickAccessSlugs);
-    const [tempSelectedSlugs, setTempSelectedSlugs] = useState<string[]>(quickAccessSlugs);
+    const [tempSelectedSlugs, setTempSelectedSlugs] = useState<string[]>(() =>
+        quickAccessSlugs.map(normalizeSlug).filter(Boolean)
+    );
     const [saveQuickAccessSuccess, setSaveQuickAccessSuccess] = useState(false);
 
-    // 2. Privacy Settings (state derived with local overrides)
-    const [localPrivacyOverrides, setLocalPrivacyOverrides] = useState<Partial<{
-        profileVisibility: "public" | "friends" | "private";
-        onlineStatus: boolean;
-        gameLibraryVisibility: "public" | "friends" | "private";
-    }>>({});
+    const [localPrivacyOverrides, setLocalPrivacyOverrides] = useState<
+        Partial<{
+            profileVisibility: "public" | "friends" | "private";
+            onlineStatus: boolean;
+            allowMessages: boolean;
+            allowMentions: boolean;
+        }>
+    >({});
 
     const privacy = {
-        profileVisibility: localPrivacyOverrides.profileVisibility ?? (userSettings?.privacy?.profileVisibility === "community" ? "friends" : (userSettings?.privacy?.profileVisibility || "public")) as "public" | "friends" | "private",
+        profileVisibility: (localPrivacyOverrides.profileVisibility ??
+            (userSettings?.privacy?.profileVisibility === "community"
+                ? "friends"
+                : userSettings?.privacy?.profileVisibility || "public")) as "public" | "friends" | "private",
         onlineStatus: localPrivacyOverrides.onlineStatus ?? (userSettings?.privacy?.onlineStatus ?? true),
-        gameLibraryVisibility: localPrivacyOverrides.gameLibraryVisibility ?? ("public" as const),
+        allowMessages: localPrivacyOverrides.allowMessages ?? (userSettings?.privacy?.allowMessages ?? true),
+        allowMentions: localPrivacyOverrides.allowMentions ?? (userSettings?.privacy?.allowMentions ?? true),
     };
 
-    // 3. Notifications Settings (state derived with local overrides)
-    const [localNotificationOverrides, setLocalNotificationOverrides] = useState<Partial<{
-        comments: boolean;
-        replies: boolean;
-        likes: boolean;
-        mentions: boolean;
-        communityActivity: boolean;
-    }>>({});
+    const [localNotificationOverrides, setLocalNotificationOverrides] = useState<
+        Partial<{
+            comments: boolean;
+            replies: boolean;
+            likes: boolean;
+            mentions: boolean;
+            communityActivity: boolean;
+            email: boolean;
+            push: boolean;
+        }>
+    >({});
 
     const notifications = {
         comments: localNotificationOverrides.comments ?? (userSettings?.notifications?.comment ?? true),
         replies: localNotificationOverrides.replies ?? (userSettings?.notifications?.reply ?? true),
-        likes: localNotificationOverrides.likes ?? true,
+        likes: localNotificationOverrides.likes ?? (userSettings?.notifications?.like ?? true),
         mentions: localNotificationOverrides.mentions ?? (userSettings?.notifications?.mention ?? true),
         communityActivity: localNotificationOverrides.communityActivity ?? (userSettings?.notifications?.community ?? false),
+        email: localNotificationOverrides.email ?? (userSettings?.notifications?.email ?? true),
+        push: localNotificationOverrides.push ?? (userSettings?.notifications?.push ?? true),
     };
 
-    // Sync remote theme/language to Zustand store on load
-    useEffect(() => {
-        if (!userSettings) return;
+    const normalizedRemoteQuickAccess = React.useMemo(
+        () =>
+            Array.isArray(userSettings?.quickAccessSlugs)
+                ? userSettings.quickAccessSlugs.map(normalizeSlug).filter(Boolean)
+                : null,
+        [userSettings?.quickAccessSlugs]
+    );
 
-        if (userSettings.theme) {
-            useThemeStore.getState().setThemeMode(userSettings.theme === 'system' ? 'auto' : userSettings.theme);
+    const remoteQuickAccessKey = normalizedRemoteQuickAccess
+        ? JSON.stringify(normalizedRemoteQuickAccess)
+        : "";
+    const [prevRemoteQuickAccessKey, setPrevRemoteQuickAccessKey] = useState("");
+    if (remoteQuickAccessKey && remoteQuickAccessKey !== prevRemoteQuickAccessKey) {
+        setPrevRemoteQuickAccessKey(remoteQuickAccessKey);
+        if (normalizedRemoteQuickAccess) {
+            setTempSelectedSlugs(normalizedRemoteQuickAccess);
         }
-        if (userSettings.language) {
+    }
+
+    const savedQuickAccessSlugs = normalizedRemoteQuickAccess ?? quickAccessSlugs.map(normalizeSlug).filter(Boolean);
+    const hasUnsavedQuickAccess = JSON.stringify(tempSelectedSlugs) !== JSON.stringify(savedQuickAccessSlugs);
+
+    useEffect(() => {
+        return () => {
+            if (quickAccessSuccessTimerRef.current) {
+                clearTimeout(quickAccessSuccessTimerRef.current);
+            }
+        };
+    }, []);
+
+    useEffect(() => {
+        if (!userSettings || pendingSettingsCountRef.current > 0) return;
+        if (userSettings.theme) {
+            useThemeStore.getState().setThemeMode(userSettings.theme === "system" ? "auto" : userSettings.theme);
+        }
+        if (ENABLE_LANGUAGE_SWITCH && userSettings.language) {
             const currentLang = useThemeStore.getState().language;
             if (currentLang !== userSettings.language) {
                 useThemeStore.getState().setLanguage(userSettings.language);
             }
         }
-    }, [userSettings]);
+        if (userSettings.quickAccessSlugs && Array.isArray(userSettings.quickAccessSlugs)) {
+            const normalized = userSettings.quickAccessSlugs.map(normalizeSlug).filter(Boolean);
+            const currentSlugs = useGameStore.getState().quickAccessSlugs;
+            if (JSON.stringify(currentSlugs) !== JSON.stringify(normalized)) {
+                setQuickAccessSlugs(normalized);
+            }
+        }
+    }, [userSettings, setQuickAccessSlugs]);
 
-    const handleUpdateTheme = (mode: 'auto' | 'dark' | 'light') => {
+    const handleUpdateTheme = (mode: "auto" | "dark" | "light") => {
+        if (themeMode === mode) return;
+        const prevMode = themeMode;
         setThemeMode(mode);
-        const beTheme = mode === 'auto' ? 'system' : mode;
-        updateSettingsMutation.mutate({ theme: beTheme as UserSettingsTheme });
+        if (!isLoggedIn) return;
+
+        pendingSettingsCountRef.current += 1;
+        const reqId = ++themeReqIdRef.current;
+        updateSettingsMutation.mutate(
+            { theme: (mode === "auto" ? "system" : mode) as UserSettingsTheme },
+            {
+                onError: () => {
+                    if (themeReqIdRef.current === reqId) {
+                        setThemeMode(prevMode);
+                        toast.error(t("settings.saveError", { defaultValue: "Không thể lưu cài đặt. Vui lòng thử lại." }));
+                    }
+                },
+                onSettled: () => {
+                    pendingSettingsCountRef.current = Math.max(0, pendingSettingsCountRef.current - 1);
+                },
+            }
+        );
     };
 
     const handleToggleLanguage = () => {
-        const nextLang = language === 'vi' ? 'en' : 'vi';
+        if (!ENABLE_LANGUAGE_SWITCH) return;
+        const nextLang = language === "vi" ? "en" : "vi";
         toggleLanguage();
+        if (!isLoggedIn) return;
         updateSettingsMutation.mutate({ language: nextLang });
     };
 
-    const handleUpdatePrivacy = (newPrivacy: typeof privacy) => {
-        setLocalPrivacyOverrides(newPrivacy);
-        updateSettingsMutation.mutate({
-            privacy: {
-                profileVisibility: newPrivacy.profileVisibility === "friends" ? "community" : newPrivacy.profileVisibility,
-                onlineStatus: newPrivacy.onlineStatus,
+    const handleUpdatePrivacy = (newPrivacy: {
+        profileVisibility: "public" | "friends" | "private";
+        onlineStatus: boolean;
+        allowMessages?: boolean;
+        allowMentions?: boolean;
+    }) => {
+        if (!isLoggedIn) return;
+        const merged = {
+            profileVisibility: newPrivacy.profileVisibility,
+            onlineStatus: newPrivacy.onlineStatus,
+            allowMessages: newPrivacy.allowMessages ?? privacy.allowMessages,
+            allowMentions: newPrivacy.allowMentions ?? privacy.allowMentions,
+        };
+        if (
+            merged.profileVisibility === privacy.profileVisibility &&
+            merged.onlineStatus === privacy.onlineStatus &&
+            merged.allowMessages === privacy.allowMessages &&
+            merged.allowMentions === privacy.allowMentions
+        ) {
+            return;
+        }
+
+        const prevOverrides = localPrivacyOverrides;
+        setLocalPrivacyOverrides(merged);
+        pendingSettingsCountRef.current += 1;
+        const reqId = ++privacyReqIdRef.current;
+
+        updateSettingsMutation.mutate(
+            {
+                privacy: {
+                    profileVisibility: merged.profileVisibility === "friends" ? "community" : merged.profileVisibility,
+                    onlineStatus: merged.onlineStatus,
+                    allowMessages: merged.allowMessages,
+                    allowMentions: merged.allowMentions,
+                },
             },
-        });
+            {
+                onSuccess: () => {
+                    if (privacyReqIdRef.current === reqId) {
+                        setLocalPrivacyOverrides({});
+                    }
+                },
+                onError: () => {
+                    if (privacyReqIdRef.current === reqId) {
+                        setLocalPrivacyOverrides(prevOverrides);
+                        toast.error(t("settings.saveError", { defaultValue: "Không thể lưu cài đặt. Vui lòng thử lại." }));
+                    }
+                },
+                onSettled: () => {
+                    pendingSettingsCountRef.current = Math.max(0, pendingSettingsCountRef.current - 1);
+                },
+            }
+        );
     };
 
-    const handleUpdateNotifications = (newNotifications: typeof notifications) => {
-        setLocalNotificationOverrides(newNotifications);
-        updateSettingsMutation.mutate({
-            notifications: {
-                comment: newNotifications.comments,
-                reply: newNotifications.replies,
-                mention: newNotifications.mentions,
-                community: newNotifications.communityActivity,
+    const handleUpdateNotifications = (newNotifications: {
+        comments: boolean;
+        replies: boolean;
+        likes: boolean;
+        mentions: boolean;
+        communityActivity: boolean;
+        email?: boolean;
+        push?: boolean;
+    }) => {
+        if (!isLoggedIn) return;
+        const merged = {
+            comments: newNotifications.comments,
+            replies: newNotifications.replies,
+            likes: newNotifications.likes,
+            mentions: newNotifications.mentions,
+            communityActivity: newNotifications.communityActivity,
+            email: newNotifications.email ?? notifications.email,
+            push: newNotifications.push ?? notifications.push,
+        };
+        if (
+            merged.comments === notifications.comments &&
+            merged.replies === notifications.replies &&
+            merged.likes === notifications.likes &&
+            merged.mentions === notifications.mentions &&
+            merged.communityActivity === notifications.communityActivity &&
+            merged.email === notifications.email &&
+            merged.push === notifications.push
+        ) {
+            return;
+        }
+
+        const prevOverrides = localNotificationOverrides;
+        setLocalNotificationOverrides(merged);
+        pendingSettingsCountRef.current += 1;
+        const reqId = ++notifReqIdRef.current;
+
+        updateSettingsMutation.mutate(
+            {
+                notifications: {
+                    comment: merged.comments,
+                    reply: merged.replies,
+                    like: merged.likes,
+                    mention: merged.mentions,
+                    community: merged.communityActivity,
+                    email: merged.email,
+                    push: merged.push,
+                },
             },
-        });
+            {
+                onSuccess: () => {
+                    if (notifReqIdRef.current === reqId) {
+                        setLocalNotificationOverrides({});
+                    }
+                },
+                onError: () => {
+                    if (notifReqIdRef.current === reqId) {
+                        setLocalNotificationOverrides(prevOverrides);
+                        toast.error(t("settings.saveError", { defaultValue: "Không thể lưu cài đặt. Vui lòng thử lại." }));
+                    }
+                },
+                onSettled: () => {
+                    pendingSettingsCountRef.current = Math.max(0, pendingSettingsCountRef.current - 1);
+                },
+            }
+        );
     };
 
-    const isEmailVerified = authStore.user?.isVerified || false;
-    const [emailPendingVerify, setEmailPendingVerify] = useState(false);
-    const [isSendingVerifyEmail, setIsSendingVerifyEmail] = useState(false);
-    const [isCheckingVerify, setIsCheckingVerify] = useState(false);
-    const [customEmailOverride, setCustomEmailOverride] = useState<string | null>(null);
-    const [newEmail, setNewEmail] = useState("");
-    const [emailPasswordConfirm, setEmailPasswordConfirm] = useState("");
-    const [emailSuccessMsg, setEmailSuccessMsg] = useState<string | null>(null);
-    const [emailErrorMsg, setEmailErrorMsg] = useState<string | null>(null);
+    const { data: rawBlockedData } = useBlockedUsersQuery(isLoggedIn);
+    const unblockMutation = useUnblockTargetUserMutation();
+    const [unblockingUserId, setUnblockingUserId] = useState<string | null>(null);
 
-    const displayEmail = customEmailOverride || authStore.user?.email || "";
+    const blockedUsers: BlockedUser[] = React.useMemo(() => {
+        if (!rawBlockedData || !Array.isArray(rawBlockedData)) return [];
+        return rawBlockedData.map((item) => {
+            const target = item.blockedUser || item.user;
+            return {
+                id: target?.id || item.addresseeId || item.id,
+                name: target?.displayName || target?.name || target?.username || t("settings.blocked.defaultUserName"),
+                username: target?.username || "unknown",
+                avatar: target?.avatarUrl || target?.avatar || "",
+                blockedAt: item.createdAt || new Date().toISOString(),
+                reason: "",
+            };
+        });
+    }, [rawBlockedData, t]);
 
-    const [changePwdState, setChangePwdState] = useState({
-        currentPassword: "",
-        newPassword: "",
-        confirmPassword: "",
-    });
-    const [changePwdLoading, setChangePwdLoading] = useState(false);
-    const [changePwdError, setChangePwdError] = useState<string | null>(null);
-    const [changePwdSuccess, setChangePwdSuccess] = useState<string | null>(null);
-
-    // Blocked Users (integrated into Privacy tab)
-    const [blockedUsers, setBlockedUsers] = useState<BlockedUser[]>([]);
-
-    // Feedback
-    const [feedbackType, setFeedbackType] = useState<"bug" | "idea">("bug");
-    const [feedbackTitle, setFeedbackTitle] = useState("");
-    const [feedbackDescription, setFeedbackDescription] = useState("");
-    const [isSubmittingFeedback, setIsSubmittingFeedback] = useState(false);
-    const [isFeedbackSuccess, setIsFeedbackSuccess] = useState(false);
-
-    // Danger Zone Modals (integrated into Account tab)
-    const [dangerModal, setDangerModal] = useState<{
-        open: boolean;
-        type: "deactivate" | "delete" | null;
-        confirmText: string;
-    }>({ open: false, type: null, confirmText: "" });
-    const [dangerAlertMsg, setDangerAlertMsg] = useState<string | null>(null);
+    const handleUnblockUser = async (userId: string) => {
+        if (unblockingUserId) return;
+        setUnblockingUserId(userId);
+        try {
+            await unblockMutation.mutateAsync(userId);
+            toast.success(t("settings.blocked.unblockSuccess", { defaultValue: "Đã bỏ chặn người dùng." }));
+        } catch (err) {
+            const msg =
+                err instanceof Error
+                    ? err.message
+                    : t("settings.blocked.unblockError", { defaultValue: "Không thể bỏ chặn người dùng. Vui lòng thử lại." });
+            toast.error(msg);
+        } finally {
+            setUnblockingUserId(null);
+        }
+    };
 
     const handleSaveQuickAccess = () => {
-        setQuickAccessSlugs(tempSelectedSlugs);
-        setSaveQuickAccessSuccess(true);
-        setTimeout(() => setSaveQuickAccessSuccess(false), 2500);
+        if (!isLoggedIn || updateSettingsMutation.isPending || !hasUnsavedQuickAccess) return;
+        const normalized = Array.from(new Set(tempSelectedSlugs.map(normalizeSlug).filter(Boolean))).slice(0, 4);
+        setTempSelectedSlugs(normalized);
+        setSaveQuickAccessSuccess(false);
+        pendingSettingsCountRef.current += 1;
+
+        updateSettingsMutation.mutate(
+            { quickAccessSlugs: normalized },
+            {
+                onSuccess: () => {
+                    setQuickAccessSlugs(normalized);
+                    setSaveQuickAccessSuccess(true);
+                    if (quickAccessSuccessTimerRef.current) {
+                        clearTimeout(quickAccessSuccessTimerRef.current);
+                    }
+                    quickAccessSuccessTimerRef.current = setTimeout(() => setSaveQuickAccessSuccess(false), 2500);
+                },
+                onError: () => {
+                    toast.error(t("settings.quickAccess.saveError", { defaultValue: "Không thể lưu lối tắt. Vui lòng thử lại." }));
+                },
+                onSettled: () => {
+                    pendingSettingsCountRef.current = Math.max(0, pendingSettingsCountRef.current - 1);
+                },
+            }
+        );
     };
 
     const moveQuickAccessGame = (slug: string, direction: "up" | "down") => {
@@ -242,205 +417,52 @@ export function SettingsPage() {
         if (index === -1) return;
         if (direction === "up" && index === 0) return;
         if (direction === "down" && index === tempSelectedSlugs.length - 1) return;
-
         const targetIndex = direction === "up" ? index - 1 : index + 1;
         const newArr = [...tempSelectedSlugs];
-        const temp = newArr[index];
-        newArr[index] = newArr[targetIndex];
-        newArr[targetIndex] = temp;
+        [newArr[index], newArr[targetIndex]] = [newArr[targetIndex], newArr[index]];
         setTempSelectedSlugs(newArr);
     };
 
-    const handleChangePasswordSubmit = async (e: React.FormEvent) => {
-        e.preventDefault();
-        setChangePwdError(null);
-        setChangePwdSuccess(null);
-
-        if (!changePwdState.currentPassword) {
-            setChangePwdError(t('settings.account.pwdRequireCurrent', { defaultValue: 'Vui lòng nhập mật khẩu hiện tại!' }));
-            return;
-        }
-
-        const pwdCheck = checkPasswordRequirements(changePwdState.newPassword);
-        if (pwdCheck.isOverMax) {
-            setChangePwdError(t('auth.errPasswordMaxExceeded', { defaultValue: 'Mật khẩu mới không được vượt quá 72 ký tự!' }));
-            return;
-        }
-        if (!pwdCheck.isValid) {
-            setChangePwdError(t('auth.errPasswordRequirements', { defaultValue: 'Mật khẩu mới phải có ít nhất 8 ký tự, gồm chữ hoa, chữ thường và ký tự đặc biệt!' }));
-            return;
-        }
-
-        if (changePwdState.newPassword !== changePwdState.confirmPassword) {
-            setChangePwdError(t('settings.account.pwdMatchError', { defaultValue: 'Mật khẩu xác nhận không trùng khớp!' }));
-            return;
-        }
-
-        setChangePwdLoading(true);
-        try {
-            await usersApi.changePassword({
-                oldPassword: changePwdState.currentPassword,
-                newPassword: changePwdState.newPassword,
-            });
-            setChangePwdSuccess(t('settings.account.pwdSuccess', { defaultValue: 'Đổi mật khẩu thành công!' }));
-            setChangePwdState({ currentPassword: "", newPassword: "", confirmPassword: "" });
-        } catch (err: unknown) {
-            const message = err instanceof Error ? err.message : t('settings.account.pwdError', { defaultValue: 'Không thể cập nhật mật khẩu. Vui lòng thử lại.' });
-            setChangePwdError(message);
-        } finally {
-            setChangePwdLoading(false);
-        }
-    };
-
-    const handleChangeEmailSubmit = (e: React.FormEvent) => {
-        e.preventDefault();
-        if (!newEmail.includes("@")) {
-            setEmailSuccessMsg(t('settings.account.invalidEmailMsg', { defaultValue: 'Vui lòng nhập địa chỉ email hợp lệ!' }));
-            return;
-        }
-        if (!emailPasswordConfirm) {
-            setEmailSuccessMsg(t('settings.account.requireCurrentPasswordMsg', { defaultValue: 'Vui lòng nhập mật khẩu hiện tại để xác nhận đổi email!' }));
-            return;
-        }
-        setCustomEmailOverride(newEmail);
-        authStore.updateUser({ email: newEmail, isVerified: false });
-        if (authStore.user?.isVerified) {
-            authStore.toggleVerifyEmailStatus();
-        }
-        setNewEmail("");
-        setEmailPasswordConfirm("");
-        setEmailSuccessMsg(t('settings.account.updateEmailSuccessMsg', { defaultValue: 'Đã cập nhật email thành công! Vui lòng kiểm tra hòm thư để xác thực.' }));
-        setTimeout(() => setEmailSuccessMsg(null), 4000);
-    };
-
-    const handleSendVerificationEmail = async () => {
-        const emailToSend = (displayEmail || authStore.user?.email || "").trim();
-        if (!emailToSend) {
-            setEmailErrorMsg(t('settings.account.emailNotFound', { defaultValue: 'Không tìm thấy địa chỉ email.' }));
-            return;
-        }
-
-        setIsSendingVerifyEmail(true);
-        setEmailErrorMsg(null);
-        setEmailSuccessMsg(null);
-
-        try {
-            const res = await authApi.resendVerification({ email: emailToSend });
-            setEmailPendingVerify(true);
-            setEmailSuccessMsg(
-                res?.message ||
-                t('settings.account.verifyEmailSentMsg', {
-                    defaultValue: 'Đã gửi email xác thực! Vui lòng kiểm tra hộp thư của bạn.'
-                })
-            );
-        } catch (err: unknown) {
-            const message = err instanceof Error ? err.message : t('settings.account.sendVerificationFailed', { defaultValue: 'Không thể gửi email xác thực. Vui lòng thử lại sau.' });
-            setEmailErrorMsg(message);
-        } finally {
-            setIsSendingVerifyEmail(false);
-        }
-    };
-
-    const handleConfirmVerification = async () => {
-        setIsCheckingVerify(true);
-        setEmailErrorMsg(null);
-        try {
-            const profile = await profilesApi.getMyProfile();
-            const verified = Boolean(profile?.isVerified || (profile as { isEmailVerified?: boolean })?.isEmailVerified);
-            if (verified) {
-                if (authStore.user) {
-                    authStore.updateUser({ isVerified: true });
-                }
-                setEmailPendingVerify(false);
-                setEmailSuccessMsg(t('settings.account.verifySuccessMsg', { defaultValue: 'Email của bạn đã được xác minh thành công!' }));
-            } else {
-                setEmailErrorMsg(t('settings.account.verifyNotConfirmedYet', { defaultValue: 'Tài khoản chưa được xác minh trên hệ thống. Vui lòng nhấp vào liên kết trong email trước.' }));
-            }
-        } catch (err: unknown) {
-            const message = err instanceof Error ? err.message : t('settings.account.verifyCheckFailed', { defaultValue: 'Không thể kiểm tra trạng thái xác minh.' });
-            setEmailErrorMsg(message);
-        } finally {
-            setIsCheckingVerify(false);
-        }
-    };
-
-    const handleUnblockUser = (userId: string) => {
-        setBlockedUsers(blockedUsers.filter((u) => u.id !== userId));
-    };
-
-    const handleSubmitFeedback = (e: React.FormEvent) => {
-        e.preventDefault();
-        setIsSubmittingFeedback(true);
-        setTimeout(() => {
-            setIsSubmittingFeedback(false);
-            setIsFeedbackSuccess(true);
-            setTimeout(() => {
-                setIsFeedbackSuccess(false);
-                setFeedbackTitle("");
-                setFeedbackDescription("");
-            }, 3000);
-        }, 600);
-    };
-
-    const handleConfirmDangerAction = () => {
-        if (dangerModal.type === "deactivate") {
-            if (dangerModal.confirmText.trim().toUpperCase() !== "TAM NGUNG") {
-                setDangerAlertMsg(t('settings.danger.deactivateMatchError', { defaultValue: 'Vui lòng gõ chính xác cụm từ "TAM NGUNG"!' }));
-                return;
-            }
-            alert(t('settings.danger.deactivateSuccessAlert', { defaultValue: 'Tài khoản của bạn đã được tạm ngưng thành công.' }));
-            setDangerModal({ open: false, type: null, confirmText: "" });
-            setDangerAlertMsg(null);
-        } else if (dangerModal.type === "delete") {
-            if (dangerModal.confirmText.trim().toUpperCase() !== "XOA TAI KHOAN") {
-                setDangerAlertMsg(t('settings.danger.deleteMatchError', { defaultValue: 'Vui lòng gõ chính xác cụm từ "XOA TAI KHOAN"!' }));
-                return;
-            }
-            alert(t('settings.danger.deleteSuccessAlert', { defaultValue: 'Tài khoản của bạn đã được xóa vĩnh viễn.' }));
-            setDangerModal({ open: false, type: null, confirmText: "" });
-            setDangerAlertMsg(null);
-        }
-    };
-
-    // Clean, focused 6-Tab navigation
     const allNavTabs: NavTabItem[] = [
         {
             id: "general",
-            label: t('settings.tabs.general', { defaultValue: "Giao diện" }),
+            label: ENABLE_LANGUAGE_SWITCH
+                ? t("settings.tabs.general", { defaultValue: "Appearance & Language" })
+                : t("settings.general.appearance", { defaultValue: "Appearance" }),
             icon: Palette,
-            desc: t('settings.tabs.generalDesc', { defaultValue: "Chủ đề & Ngôn ngữ" }),
+            desc: ENABLE_LANGUAGE_SWITCH
+                ? t("settings.tabs.generalDesc", { defaultValue: "Theme & Language" })
+                : t("settings.general.appearanceShortDesc", { defaultValue: "Theme preferences" }),
         },
         {
             id: "quickAccess",
-            label: t('settings.tabs.quickAccess', { defaultValue: "Game yêu thích" }),
+            label: t("settings.tabs.quickAccess", { defaultValue: "Game yêu thích" }),
             icon: Gamepad2,
-            desc: t('settings.tabs.quickAccessDesc', { defaultValue: "Lối tắt menu chính" }),
-            badge: tempSelectedSlugs.length > 0 ? tempSelectedSlugs.length : undefined,
+            desc: t("settings.tabs.quickAccessDesc", { defaultValue: "Lối tắt menu chính" }),
         },
         {
             id: "account",
-            label: t('settings.tabs.account', { defaultValue: "Tài khoản & Bảo mật" }),
+            label: t("settings.tabs.account", { defaultValue: "Tài khoản & Bảo mật" }),
             icon: ShieldCheck,
-            desc: t('settings.tabs.accountDesc', { defaultValue: "Mật khẩu, Email, Phiên làm việc" }),
+            desc: t("settings.tabs.accountDesc", { defaultValue: "Mật khẩu, Email, Phiên làm việc" }),
         },
         {
             id: "privacy",
-            label: t('settings.tabs.privacy', { defaultValue: "Quyền riêng tư" }),
+            label: t("settings.tabs.privacy", { defaultValue: "Quyền riêng tư" }),
             icon: Shield,
-            desc: t('settings.tabs.privacyDesc', { defaultValue: "Hồ sơ, Trạng thái & Danh sách chặn" }),
-            badge: blockedUsers.length > 0 ? blockedUsers.length : undefined,
+            desc: t("settings.tabs.privacyDesc", { defaultValue: "Hồ sơ, Trạng thái & Danh sách chặn" }),
         },
         {
             id: "notifications",
-            label: t('settings.tabs.notifications', { defaultValue: "Thông báo" }),
+            label: t("settings.tabs.notifications", { defaultValue: "Thông báo" }),
             icon: Bell,
-            desc: t('settings.tabs.notificationsDesc', { defaultValue: "Tương tác & Cộng đồng" }),
+            desc: t("settings.tabs.notificationsDesc", { defaultValue: "Tương tác & Cộng đồng" }),
         },
         {
             id: "feedback",
-            label: t('settings.tabs.feedback', { defaultValue: "Báo lỗi & Đóng góp" }),
-            icon: MessageSquarePlus,
-            desc: t('settings.tabs.feedbackDesc', { defaultValue: "Gửi ý kiến phản hồi" }),
+            label: t("settings.tabs.feedback", { defaultValue: "Báo lỗi & Đóng góp" }),
+            icon: ChatCircleDots,
+            desc: t("settings.tabs.feedbackDesc", { defaultValue: "Gửi lỗi hoặc ý tưởng cải tiến" }),
         },
     ];
 
@@ -450,23 +472,15 @@ export function SettingsPage() {
 
     return (
         <div className="w-full max-w-6xl mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-6 text-text select-none animate-fade-in">
-            {/* Top Page Header - Fixed in place when scrolling */}
             <div className="sticky top-0 z-20 bg-bg/95 backdrop-blur-sm -mt-4 sm:-mt-6 pt-4 sm:pt-6 pb-3">
                 <h1 className="text-xl sm:text-2xl font-black text-text tracking-tight">
-                    {t('settings.headerTitle', { defaultValue: 'Cài đặt hệ thống' })}
+                    {t("settings.headerTitle", { defaultValue: "Cài đặt hệ thống" })}
                 </h1>
             </div>
 
-            {/* Main 2-Column Settings Layout */}
             <div className="flex flex-col lg:flex-row gap-6 items-start w-full min-w-0">
-                {/* Left Navigation Sidebar */}
-                <SettingsSidebar
-                    tabs={navTabs}
-                    activeTab={activeTab}
-                    onTabChange={handleTabChange}
-                />
+                <SettingsSidebar tabs={navTabs} activeTab={activeTab} onTabChange={handleTabChange} />
 
-                {/* Right Settings Content Surface */}
                 <main className="flex-1 w-full min-w-0 bg-surface rounded-2xl p-5 sm:p-7 shadow-xl min-h-[520px]">
                     {activeTab === "general" && (
                         <GeneralSettingsTab
@@ -482,58 +496,82 @@ export function SettingsPage() {
                         <QuickAccessSettingsTab
                             tempSelectedSlugs={tempSelectedSlugs}
                             saveQuickAccessSuccess={saveQuickAccessSuccess}
+                            isSavingQuickAccess={updateSettingsMutation.isPending}
+                            hasUnsavedQuickAccess={hasUnsavedQuickAccess}
                             onSaveQuickAccess={handleSaveQuickAccess}
+                            onResetQuickAccess={() => {
+                                setTempSelectedSlugs(savedQuickAccessSlugs);
+                                setSaveQuickAccessSuccess(false);
+                            }}
                             onMoveGame={moveQuickAccessGame}
                             onToggleSelectSlug={(slug) => {
-                                if (tempSelectedSlugs.includes(slug)) {
-                                    setTempSelectedSlugs(tempSelectedSlugs.filter((s) => s !== slug));
+                                const clean = normalizeSlug(slug);
+                                if (!clean) return;
+                                setSaveQuickAccessSuccess(false);
+                                if (tempSelectedSlugs.includes(clean)) {
+                                    setTempSelectedSlugs(tempSelectedSlugs.filter((s) => s !== clean));
                                 } else if (tempSelectedSlugs.length < 4) {
-                                    setTempSelectedSlugs([...tempSelectedSlugs, slug]);
+                                    setTempSelectedSlugs([...tempSelectedSlugs, clean]);
                                 }
                             }}
-                            onRemoveSlug={(slug) => setTempSelectedSlugs(tempSelectedSlugs.filter((s) => s !== slug))}
+                            onRemoveSlug={(slug) => {
+                                setSaveQuickAccessSuccess(false);
+                                setTempSelectedSlugs(tempSelectedSlugs.filter((s) => s !== normalizeSlug(slug)));
+                            }}
                         />
                     )}
 
                     {activeTab === "account" && (
                         <AccountSettingsTab
-                            isEmailVerified={isEmailVerified}
-                            emailPendingVerify={emailPendingVerify}
-                            isSendingVerifyEmail={isSendingVerifyEmail}
-                            isCheckingVerify={isCheckingVerify}
-                            displayEmail={displayEmail}
-                            authLoading={authStore.loading}
-                            authUserId={authStore.user?.id}
-                            emailSuccessMsg={emailSuccessMsg}
-                            emailErrorMsg={emailErrorMsg}
-                            newEmail={newEmail}
-                            emailPasswordConfirm={emailPasswordConfirm}
-                            onNewEmailChange={setNewEmail}
-                            onEmailPasswordConfirmChange={setEmailPasswordConfirm}
-                            onConfirmVerification={handleConfirmVerification}
-                            onSendVerificationEmail={handleSendVerificationEmail}
-                            onChangeEmailSubmit={handleChangeEmailSubmit}
-                            changePwdState={changePwdState}
-                            changePwdLoading={changePwdLoading}
-                            changePwdError={changePwdError}
-                            changePwdSuccess={changePwdSuccess}
-                            onChangePwdStateChange={setChangePwdState}
-                            onChangePasswordSubmit={handleChangePasswordSubmit}
-                            remoteSessions={remoteSessions}
-                            sessionsLoading={sessionsLoading}
-                            revokingSessionId={revokingSessionId}
-                            isRevokingAll={isRevokingAll}
-                            onRevokeSession={handleRevokeSession}
-                            onRevokeAllOtherSessions={handleRevokeAllOtherSessions}
-                            dangerModal={dangerModal}
-                            dangerAlertMsg={dangerAlertMsg}
-                            onOpenDangerModal={(type) => setDangerModal({ open: true, type, confirmText: "" })}
+                            isEmailVerified={accountSecurity.isEmailVerified}
+                            emailPendingVerify={accountSecurity.emailPendingVerify}
+                            verifyCooldownSeconds={accountSecurity.verifyCooldownSeconds}
+                            isSendingVerifyEmail={accountSecurity.isSendingVerifyEmail}
+                            isCheckingVerify={accountSecurity.isCheckingVerify}
+                            displayEmail={accountSecurity.displayEmail}
+                            authLoading={authLoading}
+                            authUserId={user?.id}
+                            emailSuccessMsg={accountSecurity.emailSuccessMsg}
+                            emailErrorMsg={accountSecurity.emailErrorMsg}
+                            pendingNewEmail={accountSecurity.pendingNewEmail}
+                            isChangingEmail={accountSecurity.isChangingEmail}
+                            isCancellingEmailChange={accountSecurity.isCancellingEmailChange}
+                            newEmail={accountSecurity.newEmail}
+                            emailPasswordConfirm={accountSecurity.emailPasswordConfirm}
+                            onNewEmailChange={accountSecurity.setNewEmail}
+                            onEmailPasswordConfirmChange={accountSecurity.setEmailPasswordConfirm}
+                            onConfirmVerification={accountSecurity.handleConfirmVerification}
+                            onSendVerificationEmail={accountSecurity.handleSendVerificationEmail}
+                            onChangeEmailSubmit={accountSecurity.handleChangeEmailSubmit}
+                            onCancelEmailChange={accountSecurity.handleCancelEmailChange}
+                            changePwdState={accountSecurity.changePwdState}
+                            changePwdLoading={accountSecurity.changePwdLoading}
+                            changePwdError={accountSecurity.changePwdError}
+                            changePwdSuccess={accountSecurity.changePwdSuccess}
+                            onChangePwdStateChange={accountSecurity.setChangePwdState}
+                            onChangePasswordSubmit={accountSecurity.handleChangePasswordSubmit}
+                            remoteSessions={accountSecurity.remoteSessions}
+                            sessionsLoading={accountSecurity.sessionsLoading}
+                            sessionsError={accountSecurity.sessionsError}
+                            revokingSessionId={accountSecurity.revokingSessionId}
+                            isRevokingAll={accountSecurity.isRevokingAll}
+                            onRevokeSession={accountSecurity.handleRevokeSession}
+                            onRevokeAllOtherSessions={accountSecurity.handleRevokeAllOtherSessions}
+                            dangerModal={accountSecurity.dangerModal}
+                            dangerAlertMsg={accountSecurity.dangerAlertMsg}
+                            dangerLoading={accountSecurity.dangerLoading}
+                            onOpenDangerModal={(type) =>
+                                accountSecurity.setDangerModal({ open: true, type, confirmText: "" })
+                            }
                             onCloseDangerModal={() => {
-                                setDangerModal({ open: false, type: null, confirmText: "" });
-                                setDangerAlertMsg(null);
+                                if (accountSecurity.dangerLoading) return;
+                                accountSecurity.setDangerModal({ open: false, type: null, confirmText: "" });
+                                accountSecurity.setDangerAlertMsg(null);
                             }}
-                            onConfirmTextChange={(confirmText) => setDangerModal({ ...dangerModal, confirmText })}
-                            onConfirmDangerAction={handleConfirmDangerAction}
+                            onConfirmTextChange={(confirmText) =>
+                                accountSecurity.setDangerModal({ ...accountSecurity.dangerModal, confirmText })
+                            }
+                            onConfirmDangerAction={accountSecurity.handleConfirmDangerAction}
                         />
                     )}
 
@@ -542,6 +580,7 @@ export function SettingsPage() {
                             privacy={privacy}
                             onUpdatePrivacy={handleUpdatePrivacy}
                             blockedUsers={blockedUsers}
+                            unblockingUserId={unblockingUserId}
                             onUnblockUser={handleUnblockUser}
                         />
                     )}
@@ -549,21 +588,28 @@ export function SettingsPage() {
                     {activeTab === "notifications" && (
                         <NotificationsSettingsTab
                             notifications={notifications}
+                            isSaving={updateSettingsMutation.isPending}
                             onUpdateNotifications={handleUpdateNotifications}
                         />
                     )}
 
                     {activeTab === "feedback" && (
                         <FeedbackSettingsTab
-                            feedbackType={feedbackType}
-                            feedbackTitle={feedbackTitle}
-                            feedbackDescription={feedbackDescription}
-                            isSubmittingFeedback={isSubmittingFeedback}
-                            isFeedbackSuccess={isFeedbackSuccess}
-                            onFeedbackTypeChange={setFeedbackType}
-                            onFeedbackTitleChange={setFeedbackTitle}
-                            onFeedbackDescriptionChange={setFeedbackDescription}
-                            onSubmitFeedback={handleSubmitFeedback}
+                            feedbackType={feedbackSettings.feedbackType}
+                            feedbackTitle={feedbackSettings.feedbackTitle}
+                            feedbackDescription={feedbackSettings.feedbackDescription}
+                            isSubmittingFeedback={feedbackSettings.isSubmittingFeedback}
+                            isFeedbackSuccess={feedbackSettings.isFeedbackSuccess}
+                            feedbackError={feedbackSettings.feedbackError}
+                            myFeedbacks={feedbackSettings.myFeedbacks}
+                            isLoadingMyFeedbacks={feedbackSettings.isLoadingMyFeedbacks}
+                            onFeedbackTypeChange={feedbackSettings.handleFeedbackTypeChange}
+                            onFeedbackTitleChange={feedbackSettings.handleFeedbackTitleChange}
+                            onFeedbackDescriptionChange={feedbackSettings.handleFeedbackDescriptionChange}
+                            onSubmitFeedback={feedbackSettings.handleSubmitFeedback}
+                            onLoadMoreFeedbacks={feedbackSettings.handleLoadMoreFeedbacks}
+                            hasMoreFeedbacks={feedbackSettings.hasMoreFeedbacks}
+                            feedbackHistoryError={feedbackSettings.feedbackHistoryError}
                         />
                     )}
                 </main>

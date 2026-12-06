@@ -1,18 +1,10 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { createPortal } from "react-dom";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import {
-    faBold,
-    faItalic,
-    faStrikethrough,
-    faAlignLeft,
-    faAlignCenter,
-    faAlignRight,
-    faFont,
-    faChevronDown,
-    faWandMagicSparkles,
-} from "@fortawesome/free-solid-svg-icons";
-import type { BioDocument, BioFont, BioColor, BioAlign, BioPreset } from "./types";
+import { AppIcon as FontAwesomeIcon } from "@/shared/components/ui/Icon";
+import { useTranslation } from "@/shared/hooks/useTranslate";
+import { TextB as faBold, TextItalic as faItalic, TextStrikethrough as faStrikethrough, TextAlignLeft as faAlignLeft, TextAlignCenter as faAlignCenter, TextAlignRight as faAlignRight, TextT as faFont, CaretDown as faChevronDown, Sparkle as faWandMagicSparkles } from "@phosphor-icons/react";
+import type { BioDocument, BioSpan, BioFont, BioColor, BioAlign, BioPreset } from "./types";
+import { loadAllBioFonts } from "./fonts";
 import {
     BIO_FONTS,
     BIO_COLORS,
@@ -29,6 +21,7 @@ import {
     getSelectionOffsets,
     restoreSelectionInContainer,
     applyFormattingToDocument,
+    deleteSelectionFromDocument,
     splitBlockAtSelection,
     mergeBlockWithPrevious,
     type SelectionOffsets,
@@ -44,36 +37,36 @@ interface BioEditorProps {
 export const BioEditor: React.FC<BioEditorProps> = ({
     value,
     onChange,
-    placeholder = "Viết tiểu sử gaming của bạn (chọn văn bản để định dạng)...",
+    placeholder,
 }) => {
+    const { t } = useTranslation();
+    const resolvedPlaceholder = placeholder ?? t("profile.bio.editorPlaceholder");
     // Current parsed document
-    const [doc, setDoc] = useState<BioDocument>(() => parseBio(value));
+    const [, setDoc] = useState<BioDocument>(() => parseBio(value));
     const [charCount, setCharCount] = useState<number>(() => getBioCharacterCount(parseBio(value)));
 
     // Ref to prevent self-triggered prop updates from resetting DOM innerHTML
     const isSelfUpdatingRef = useRef(false);
 
-    // Track external value changes during render
-    const [prevValue, setPrevValue] = useState(value);
-    if (value !== prevValue) {
-        setPrevValue(value);
-        if (isSelfUpdatingRef.current) {
-            isSelfUpdatingRef.current = false;
-        } else {
-            const next = parseBio(value);
-            setDoc(next);
-            setCharCount(getBioCharacterCount(next));
-            if (editorRef.current) {
-                editorRef.current.innerHTML = bioDocumentToHtml(next);
-            }
-        }
-    }
+    // Load specialty bio fonts only when editor is opened
+    useEffect(() => {
+        loadAllBioFonts();
+    }, []);
 
     // Refs
     const containerRef = useRef<HTMLDivElement>(null);
     const editorRef = useRef<HTMLDivElement>(null);
     const toolbarRef = useRef<HTMLDivElement>(null);
     const presetContainerRef = useRef<HTMLDivElement>(null);
+
+    // Track external value changes during render (pure state update, no ref/DOM access)
+    const [prevValue, setPrevValue] = useState(value);
+    if (value !== prevValue) {
+        setPrevValue(value);
+        const next = parseBio(value);
+        setDoc(next);
+        setCharCount(getBioCharacterCount(next));
+    }
 
     // Floating contextual toolbar state
     const [isToolbarOpen, setIsToolbarOpen] = useState(false);
@@ -96,14 +89,24 @@ export const BioEditor: React.FC<BioEditorProps> = ({
 
     const isOverLimit = charCount > MAX_BIO_CHAR_LIMIT;
 
-    // Synchronize DOM with doc on initial mount
+    // Synchronize DOM with external value changes (skip self-triggered updates to preserve caret)
     const isFirstMount = useRef(true);
     useEffect(() => {
-        if (editorRef.current && isFirstMount.current) {
-            editorRef.current.innerHTML = bioDocumentToHtml(doc);
+        if (isFirstMount.current) {
             isFirstMount.current = false;
+            if (editorRef.current) {
+                editorRef.current.innerHTML = bioDocumentToHtml(parseBio(value));
+            }
+            return;
         }
-    }, [doc]);
+        if (isSelfUpdatingRef.current) {
+            isSelfUpdatingRef.current = false;
+            return;
+        }
+        if (editorRef.current) {
+            editorRef.current.innerHTML = bioDocumentToHtml(parseBio(value));
+        }
+    }, [value]);
 
     // Update active toolbar formatting from selection
     const updateActiveFormatStates = useCallback((currentDoc: BioDocument, offsets: SelectionOffsets) => {
@@ -198,6 +201,13 @@ export const BioEditor: React.FC<BioEditorProps> = ({
 
         // Calculate fixed viewport position for createPortal
         const rangeRect = range.getBoundingClientRect();
+        if (rangeRect.bottom < 0 || rangeRect.top > window.innerHeight) {
+            setIsToolbarOpen(false);
+            setFontMenuOpen(false);
+            setColorMenuOpen(false);
+            setAlignMenuOpen(false);
+            return;
+        }
         const toolbarEstimatedWidth = 280;
         const toolbarEstimatedHeight = 42;
 
@@ -242,7 +252,7 @@ export const BioEditor: React.FC<BioEditorProps> = ({
         };
     }, [updateSelectionToolbar]);
 
-    // Close menus on outside click
+    // Close menus on outside click or Escape
     useEffect(() => {
         const handleMouseDownOutside = (e: MouseEvent) => {
             const target = e.target as Node;
@@ -255,8 +265,20 @@ export const BioEditor: React.FC<BioEditorProps> = ({
                 setPresetMenuOpen(false);
             }
         };
+        const handleEscape = (e: KeyboardEvent) => {
+            if (e.key === "Escape") {
+                setFontMenuOpen(false);
+                setColorMenuOpen(false);
+                setAlignMenuOpen(false);
+                setPresetMenuOpen(false);
+            }
+        };
         document.addEventListener("mousedown", handleMouseDownOutside);
-        return () => document.removeEventListener("mousedown", handleMouseDownOutside);
+        document.addEventListener("keydown", handleEscape);
+        return () => {
+            document.removeEventListener("mousedown", handleMouseDownOutside);
+            document.removeEventListener("keydown", handleEscape);
+        };
     }, []);
 
     // Live typing handler: keeps DOM intact, extracts BioDocument, updates charCount, notifies parent
@@ -268,6 +290,101 @@ export const BioEditor: React.FC<BioEditorProps> = ({
         setDoc(nextDoc);
         isSelfUpdatingRef.current = true;
         onChange(serializeBio(nextDoc));
+    };
+
+    // Strip external HTML on paste so contentEditable keeps clean BioDocument blocks
+    const handlePaste = (e: React.ClipboardEvent) => {
+        const pasted = e.clipboardData?.getData("text/plain");
+        if (pasted === undefined || !editorRef.current) return;
+        e.preventDefault();
+
+        const normalized = pasted.replace(/\r\n?/g, "\n");
+        const lines = normalized.split("\n");
+        const currentDoc = domToBioDocument(editorRef.current);
+        const offsets = getSelectionOffsets(editorRef.current);
+
+        if (!offsets) {
+            document.execCommand("insertText", false, normalized.replace(/\n+/g, " "));
+            handleInput();
+            return;
+        }
+
+        const { newDoc: baseDoc, collapsedOffsets } = deleteSelectionFromDocument(currentDoc, offsets);
+        const bIdx = Math.min(Math.max(0, collapsedOffsets.startBlockIdx), baseDoc.blocks.length - 1);
+        const targetBlock = baseDoc.blocks[bIdx];
+        const charOffset = collapsedOffsets.startOffset;
+
+        // Split targetBlock spans at charOffset
+        const beforeSpans: BioSpan[] = [];
+        const afterSpans: BioSpan[] = [];
+        let cursor = 0;
+        let insertStyle = { font: "inter" as BioFont, color: "default" as BioColor, bold: false, italic: false, strikethrough: false };
+
+        for (const span of targetBlock.spans) {
+            const len = span.text.length;
+            if (cursor <= charOffset && charOffset <= cursor + len) {
+                insertStyle = {
+                    font: span.font || "inter",
+                    color: span.color || "default",
+                    bold: Boolean(span.bold),
+                    italic: Boolean(span.italic),
+                    strikethrough: Boolean(span.strikethrough),
+                };
+            }
+            if (cursor + len <= charOffset) {
+                beforeSpans.push({ ...span });
+            } else if (cursor >= charOffset) {
+                afterSpans.push({ ...span });
+            } else {
+                const splitAt = charOffset - cursor;
+                const left = span.text.slice(0, splitAt);
+                const right = span.text.slice(splitAt);
+                if (left) beforeSpans.push({ ...span, text: left });
+                if (right) afterSpans.push({ ...span, text: right });
+            }
+            cursor += len;
+        }
+
+        const updatedBlocks = [...baseDoc.blocks];
+        if (lines.length === 1) {
+            const middleSpan = { text: lines[0], ...insertStyle };
+            const combined = [...beforeSpans, middleSpan, ...afterSpans].filter((s) => s.text.length > 0);
+            updatedBlocks.splice(bIdx, 1, {
+                ...targetBlock,
+                spans: combined.length > 0 ? combined : [{ text: "", ...insertStyle }],
+            });
+        } else {
+            const insertedBlocks = lines.map((line, idx) => {
+                if (idx === 0) {
+                    const spans = [...beforeSpans, ...(line ? [{ text: line, ...insertStyle }] : [])];
+                    return { type: "paragraph" as const, align: targetBlock.align || "left", spans: spans.length > 0 ? spans : [{ text: "", ...insertStyle }] };
+                }
+                if (idx === lines.length - 1) {
+                    const spans = [...(line ? [{ text: line, ...insertStyle }] : []), ...afterSpans];
+                    return { type: "paragraph" as const, align: targetBlock.align || "left", spans: spans.length > 0 ? spans : [{ text: "", ...insertStyle }] };
+                }
+                return { type: "paragraph" as const, align: targetBlock.align || "left", spans: [{ text: line, ...insertStyle }] };
+            });
+            updatedBlocks.splice(bIdx, 1, ...insertedBlocks);
+        }
+
+        const nextDoc: BioDocument = { version: 1, blocks: updatedBlocks };
+        const caretBlockIdx = bIdx + (lines.length - 1);
+        const caretOffset = lines.length === 1 ? charOffset + lines[0].length : lines[lines.length - 1].length;
+        const nextSelection: SelectionOffsets = {
+            startBlockIdx: caretBlockIdx,
+            startOffset: caretOffset,
+            endBlockIdx: caretBlockIdx,
+            endOffset: caretOffset,
+        };
+
+        isSelfUpdatingRef.current = true;
+        editorRef.current.innerHTML = bioDocumentToHtml(nextDoc);
+        restoreSelectionInContainer(editorRef.current, nextSelection);
+        setDoc(nextDoc);
+        setCharCount(getBioCharacterCount(nextDoc));
+        onChange(serializeBio(nextDoc));
+        setIsToolbarOpen(false);
     };
 
     // Apply formatting patch to the current selection in place
@@ -422,7 +539,7 @@ export const BioEditor: React.FC<BioEditorProps> = ({
     return (
         <div
             ref={containerRef}
-            className="relative overflow-visible z-10 w-full bg-[#13161C] p-3.5 rounded-[8px] border border-[#1688E8]/40 shadow-inner group focus-within:border-[#1688E8] focus-within:ring-1 focus-within:ring-[#1688E8]/30 transition-all"
+            className="relative overflow-visible z-10 w-full bg-surface-inner p-3.5 rounded-xl ring-1 ring-primary/35 group focus-within:ring-2 focus-within:ring-primary/60 transition-all"
         >
             {/* ── SELECTION-BASED CONTEXTUAL FLOATING TOOLBAR (Rendered into document.body to prevent clipping by any parent div) ── */}
             {isToolbarOpen && typeof document !== "undefined" && createPortal(
@@ -434,7 +551,7 @@ export const BioEditor: React.FC<BioEditorProps> = ({
                         left: `${toolbarPos.left}px`,
                         zIndex: 99999,
                     }}
-                    className="flex items-center gap-1 px-1.5 py-1 rounded-[8px] bg-[#141822] border border-[#2A3142] shadow-[0_16px_36px_rgba(0,0,0,0.85)] backdrop-blur-md animate-fade-in text-xs font-semibold select-none"
+                    className="flex items-center gap-1 px-1.5 py-1 rounded-xl bg-surface ring-1 ring-border-subtle shadow-2xl backdrop-blur-md animate-fade-in text-xs font-semibold select-none"
                     onMouseDown={(e) => {
                         // Prevent losing text selection when clicking anywhere inside the toolbar
                         e.preventDefault();
@@ -444,11 +561,11 @@ export const BioEditor: React.FC<BioEditorProps> = ({
                     <button
                         type="button"
                         onClick={handleToggleBold}
-                        title="Bold (Ctrl+B)"
-                        className={`w-7 h-7 rounded-[5px] flex items-center justify-center transition-all cursor-pointer ${
+                        title={t("profile.bio.boldTooltip")}
+                        className={`w-7 h-7 rounded-lg flex items-center justify-center transition-all cursor-pointer ${
                             isBoldActive
-                                ? "bg-[#1688E8] text-white shadow-sm"
-                                : "text-[#9A9DA3] hover:text-[#F0F1F2] hover:bg-[#1E2533]"
+                                ? "bg-primary text-white shadow-sm"
+                                : "text-text-muted hover:text-text hover:bg-surface-hover"
                         }`}
                     >
                         <FontAwesomeIcon icon={faBold} className="text-xs" />
@@ -458,11 +575,11 @@ export const BioEditor: React.FC<BioEditorProps> = ({
                     <button
                         type="button"
                         onClick={handleToggleItalic}
-                        title="Italic (Ctrl+I)"
-                        className={`w-7 h-7 rounded-[5px] flex items-center justify-center transition-all cursor-pointer ${
+                        title={t("profile.bio.italicTooltip")}
+                        className={`w-7 h-7 rounded-lg flex items-center justify-center transition-all cursor-pointer ${
                             isItalicActive
-                                ? "bg-[#1688E8] text-white shadow-sm"
-                                : "text-[#9A9DA3] hover:text-[#F0F1F2] hover:bg-[#1E2533]"
+                                ? "bg-primary text-white shadow-sm"
+                                : "text-text-muted hover:text-text hover:bg-surface-hover"
                         }`}
                     >
                         <FontAwesomeIcon icon={faItalic} className="text-xs" />
@@ -472,17 +589,17 @@ export const BioEditor: React.FC<BioEditorProps> = ({
                     <button
                         type="button"
                         onClick={handleToggleStrike}
-                        title="Strikethrough"
-                        className={`w-7 h-7 rounded-[5px] flex items-center justify-center transition-all cursor-pointer ${
+                        title={t("profile.bio.strikeTooltip")}
+                        className={`w-7 h-7 rounded-lg flex items-center justify-center transition-all cursor-pointer ${
                             isStrikeActive
-                                ? "bg-[#1688E8] text-white shadow-sm"
-                                : "text-[#9A9DA3] hover:text-[#F0F1F2] hover:bg-[#1E2533]"
+                                ? "bg-primary text-white shadow-sm"
+                                : "text-text-muted hover:text-text hover:bg-surface-hover"
                         }`}
                     >
                         <FontAwesomeIcon icon={faStrikethrough} className="text-xs" />
                     </button>
 
-                    <div className="w-[1px] h-4 bg-[#262C3A] mx-0.5" />
+                    <div className="w-px h-4 bg-border-subtle mx-0.5" />
 
                     {/* Font Dropdown (Aa) */}
                     <div className="relative">
@@ -493,11 +610,11 @@ export const BioEditor: React.FC<BioEditorProps> = ({
                                 setColorMenuOpen(false);
                                 setAlignMenuOpen(false);
                             }}
-                            title="Font chữ"
-                            className={`h-7 px-2 rounded-[5px] flex items-center gap-1.5 transition-all cursor-pointer ${
+                            title={t("profile.bio.fontTooltip")}
+                            className={`h-7 px-2 rounded-lg flex items-center gap-1.5 transition-all cursor-pointer ${
                                 fontMenuOpen
-                                    ? "bg-[#1E2533] text-white"
-                                    : "text-[#9A9DA3] hover:text-[#F0F1F2] hover:bg-[#1E2533]"
+                                    ? "bg-surface-hover text-text"
+                                    : "text-text-muted hover:text-text hover:bg-surface-hover"
                             }`}
                         >
                             <FontAwesomeIcon icon={faFont} className="text-[11px]" />
@@ -508,14 +625,14 @@ export const BioEditor: React.FC<BioEditorProps> = ({
                         </button>
 
                         {fontMenuOpen && (
-                            <div className={`absolute ${shouldOpenUpwards ? "bottom-full mb-1.5" : "top-full mt-1.5"} left-0 w-36 py-1 rounded-[8px] bg-[#141822] border border-[#2A3142] shadow-2xl z-50 flex flex-col`}>
+                            <div className={`absolute ${shouldOpenUpwards ? "bottom-full mb-1.5" : "top-full mt-1.5"} left-0 w-36 py-1 rounded-xl bg-surface ring-1 ring-border-subtle shadow-2xl z-50 flex flex-col`}>
                                 {BIO_FONTS.map((f) => (
                                     <button
                                         key={f.value}
                                         type="button"
                                         onClick={() => handleSelectFont(f.value)}
-                                        className={`px-3 py-1.5 text-left text-xs flex items-center justify-between hover:bg-[#1E2533] transition-colors cursor-pointer ${
-                                            activeFont === f.value ? "text-[#1688E8] font-bold" : "text-[#E1E4EA]"
+                                        className={`px-3 py-1.5 text-left text-xs flex items-center justify-between hover:bg-surface-hover transition-colors cursor-pointer ${
+                                            activeFont === f.value ? "text-primary font-bold" : "text-text"
                                         }`}
                                     >
                                         <span className={f.className}>{f.label}</span>
@@ -537,45 +654,43 @@ export const BioEditor: React.FC<BioEditorProps> = ({
                                 setFontMenuOpen(false);
                                 setAlignMenuOpen(false);
                             }}
-                            title="Màu sắc phong cách"
-                            className={`h-7 px-2 rounded-[5px] flex items-center gap-1.5 transition-all cursor-pointer ${
+                            title={t("profile.bio.colorTooltip")}
+                            className={`h-7 px-2 rounded-lg flex items-center gap-1.5 transition-all cursor-pointer ${
                                 colorMenuOpen
-                                    ? "bg-[#1E2533] text-white"
-                                    : "text-[#9A9DA3] hover:text-[#F0F1F2] hover:bg-[#1E2533]"
+                                    ? "bg-surface-hover text-text"
+                                    : "text-text-muted hover:text-text hover:bg-surface-hover"
                             }`}
                         >
                             <div
-                                className="w-3 h-3 rounded-full border border-white/20 shadow-xs"
-                                style={{ backgroundColor: activeColorMeta.badgeBg }}
+                                className={`w-3 h-3 rounded-full ring-1 ring-border-strong shadow-xs ${activeColorMeta.bgClass}`}
                             />
                             <FontAwesomeIcon icon={faChevronDown} className="text-[8px] opacity-70" />
                         </button>
 
                         {colorMenuOpen && (
-                            <div className={`absolute ${shouldOpenUpwards ? "bottom-full mb-1.5" : "top-full mt-1.5"} left-0 w-36 p-1.5 rounded-[8px] bg-[#141822] border border-[#2A3142] shadow-2xl z-50 flex flex-col gap-1`}>
+                            <div className={`absolute ${shouldOpenUpwards ? "bottom-full mb-1.5" : "top-full mt-1.5"} left-0 w-36 p-1.5 rounded-xl bg-surface ring-1 ring-border-subtle shadow-2xl z-50 flex flex-col gap-1`}>
                                 {BIO_COLORS.map((c) => (
                                     <button
                                         key={c.value}
                                         type="button"
                                         onClick={() => handleSelectColor(c.value)}
-                                        className={`px-2.5 py-1.5 rounded-[5px] text-left text-xs flex items-center gap-2 hover:bg-[#1E2533] transition-colors cursor-pointer ${
+                                        className={`px-2.5 py-1.5 rounded-lg text-left text-xs flex items-center gap-2 hover:bg-surface-hover transition-colors cursor-pointer ${
                                             activeColor === c.value
-                                                ? "bg-[#1688E8]/10 text-white font-bold"
-                                                : "text-[#E1E4EA]"
+                                                ? "bg-primary-soft text-primary font-bold"
+                                                : "text-text"
                                         }`}
                                     >
                                         <div
-                                            className="w-3 h-3 rounded-full shrink-0 border border-white/20"
-                                            style={{ backgroundColor: c.badgeBg }}
+                                            className={`w-3 h-3 rounded-full shrink-0 ring-1 ring-border-strong ${c.bgClass}`}
                                         />
-                                        <span className="truncate">{c.label}</span>
+                                        <span className="truncate">{t(c.labelKey)}</span>
                                     </button>
                                 ))}
                             </div>
                         )}
                     </div>
 
-                    <div className="w-[1px] h-4 bg-[#262C3A] mx-0.5" />
+                    <div className="w-px h-4 bg-border-subtle mx-0.5" />
 
                     {/* Align Dropdown */}
                     <div className="relative">
@@ -586,11 +701,11 @@ export const BioEditor: React.FC<BioEditorProps> = ({
                                 setFontMenuOpen(false);
                                 setColorMenuOpen(false);
                             }}
-                            title="Căn chỉnh dòng"
-                            className={`w-7 h-7 rounded-[5px] flex items-center justify-center transition-all cursor-pointer ${
+                            title={t("profile.bio.alignTooltip")}
+                            className={`w-7 h-7 rounded-lg flex items-center justify-center transition-all cursor-pointer ${
                                 alignMenuOpen
-                                    ? "bg-[#1E2533] text-white"
-                                    : "text-[#9A9DA3] hover:text-[#F0F1F2] hover:bg-[#1E2533]"
+                                    ? "bg-surface-hover text-text"
+                                    : "text-text-muted hover:text-text hover:bg-surface-hover"
                             }`}
                         >
                             <FontAwesomeIcon
@@ -606,17 +721,17 @@ export const BioEditor: React.FC<BioEditorProps> = ({
                         </button>
 
                         {alignMenuOpen && (
-                            <div className={`absolute ${shouldOpenUpwards ? "bottom-full mb-1.5" : "top-full mt-1.5"} right-0 py-1 px-1 rounded-[8px] bg-[#141822] border border-[#2A3142] shadow-2xl z-50 flex items-center gap-1`}>
+                            <div className={`absolute ${shouldOpenUpwards ? "bottom-full mb-1.5" : "top-full mt-1.5"} right-0 py-1 px-1 rounded-xl bg-surface ring-1 ring-border-subtle shadow-2xl z-50 flex items-center gap-1`}>
                                 {BIO_ALIGNMENTS.map((a) => (
                                     <button
                                         key={a.value}
                                         type="button"
                                         onClick={() => handleSelectAlign(a.value)}
-                                        title={a.label}
-                                        className={`w-7 h-7 rounded-[5px] flex items-center justify-center transition-colors cursor-pointer ${
+                                        title={t(a.labelKey)}
+                                        className={`w-7 h-7 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
                                             activeAlign === a.value
-                                                ? "bg-[#1688E8] text-white"
-                                                : "text-[#9A9DA3] hover:text-white hover:bg-[#1E2533]"
+                                                ? "bg-primary text-white"
+                                                : "text-text-muted hover:text-text hover:bg-surface-hover"
                                         }`}
                                     >
                                         <FontAwesomeIcon
@@ -644,44 +759,45 @@ export const BioEditor: React.FC<BioEditorProps> = ({
                 contentEditable
                 suppressContentEditableWarning
                 onInput={handleInput}
+                onPaste={handlePaste}
                 onKeyDown={handleKeyDown}
-                data-placeholder={placeholder}
-                className="outline-none min-h-[4.5rem] w-full flex flex-col gap-1 text-sm select-text cursor-text leading-relaxed text-[#F0F1F2] empty:before:content-[attr(data-placeholder)] empty:before:text-[#555A65] empty:before:pointer-events-none"
+                data-placeholder={resolvedPlaceholder}
+                className="outline-none min-h-[4.5rem] w-full flex flex-col gap-1 text-sm select-text cursor-text leading-relaxed text-text empty:before:content-[attr(data-placeholder)] empty:before:text-text-faint empty:before:pointer-events-none"
             />
 
             {/* ── SUBTLE BOTTOM META ROW (Presets + Live Character Counter) ── */}
-            <div className="mt-3 pt-2.5 border-t border-[#1F2532]/60 flex items-center justify-between text-[11px] text-[#6A707E] select-none">
+            <div className="mt-3 pt-2.5 border-t border-border-subtle/70 flex items-center justify-between text-[11px] text-text-faint select-none">
                 {/* Presets dropdown chip */}
                 <div className="relative" ref={presetContainerRef}>
                     <button
                         type="button"
                         onClick={() => setPresetMenuOpen((prev) => !prev)}
-                        className="flex items-center gap-1.5 px-2 py-0.5 rounded-[5px] bg-[#181D26] hover:bg-[#202735] text-[#9A9FA9] hover:text-[#F0F1F2] border border-[#252C3B]/70 transition-all cursor-pointer text-[10px] font-semibold"
+                        className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-surface hover:bg-surface-hover text-text-muted hover:text-text transition-all cursor-pointer text-[11px] font-semibold"
                     >
-                        <FontAwesomeIcon icon={faWandMagicSparkles} className="text-[#1688E8] text-[9px]" />
-                        <span>Mẫu phong cách</span>
+                        <FontAwesomeIcon icon={faWandMagicSparkles} className="text-primary text-[10px]" />
+                        <span>{t("profile.bio.presetsBtn")}</span>
                         <FontAwesomeIcon icon={faChevronDown} className="text-[8px] opacity-70" />
                     </button>
 
                     {presetMenuOpen && (
-                        <div className="absolute bottom-full mb-1.5 left-0 w-44 py-1.5 rounded-[8px] bg-[#141822] border border-[#2A3142] shadow-2xl z-50 flex flex-col">
-                            <div className="px-2.5 py-1 text-[9px] font-black uppercase tracking-wider text-[#636875] border-b border-[#202533]">
-                                Mẫu bio có sẵn
+                        <div className="absolute bottom-full mb-1.5 left-0 w-48 py-1.5 rounded-xl bg-surface ring-1 ring-border-subtle shadow-2xl z-50 flex flex-col">
+                            <div className="px-3 py-1 text-[10px] font-semibold text-text-faint border-b border-border-subtle/70">
+                                {t("profile.bio.presetsHeading")}
                             </div>
                             {BIO_PRESETS.map((p) => (
                                 <button
                                     key={p.id}
                                     type="button"
                                     onClick={() => handleApplyPreset(p)}
-                                    className="px-2.5 py-1.5 text-left text-xs hover:bg-[#1E2533] transition-colors flex items-center gap-2 cursor-pointer group/btn"
+                                    className="px-3 py-1.5 text-left text-xs hover:bg-surface-hover transition-colors flex items-center gap-2 cursor-pointer group/btn"
                                 >
-                                    <span className="text-sm">{p.icon}</span>
+                                    <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-surface-inner text-primary shrink-0">{p.badge}</span>
                                     <div className="flex flex-col min-w-0">
-                                        <span className="text-[#E1E4EA] group-hover/btn:text-white font-bold leading-tight truncate">
+                                        <span className="text-text font-semibold leading-tight truncate">
                                             {p.name}
                                         </span>
-                                        <span className="text-[10px] text-[#717684] truncate">
-                                            {p.description}
+                                        <span className="text-[10px] text-text-faint truncate">
+                                            {p.descriptionKey ? t(p.descriptionKey) : p.description}
                                         </span>
                                     </div>
                                 </button>
@@ -691,21 +807,21 @@ export const BioEditor: React.FC<BioEditorProps> = ({
                 </div>
 
                 {/* Character Counter */}
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1.5 tabular-nums">
                     <span
                         className={`font-mono font-medium transition-colors ${
                             isOverLimit
-                                ? "text-rose-500 font-bold"
+                                ? "text-accent-400 font-bold"
                                 : charCount > 250
-                                ? "text-amber-400 font-bold"
-                                : "text-[#717684]"
+                                ? "text-gold-400 font-bold"
+                                : "text-text-faint"
                         }`}
                     >
                         {charCount} / {MAX_BIO_CHAR_LIMIT}
                     </span>
                     {isOverLimit && (
-                        <span className="text-rose-500 text-[10px] font-bold">
-                            (Vượt quá giới hạn)
+                        <span className="text-accent-400 text-[10px] font-bold">
+                            {t("profile.bio.overLimit")}
                         </span>
                     )}
                 </div>

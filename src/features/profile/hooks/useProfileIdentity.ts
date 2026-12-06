@@ -1,6 +1,17 @@
 import { useState, useMemo } from "react";
-import type { ProfileIdentity } from "../types";
+import type { ProfileIdentity, ProfileStatus } from "../types";
 import type { UserProfileDto } from "@/shared/api/types";
+import { translate } from "@/shared/hooks/useTranslate";
+
+const VALID_PROFILE_STATUSES = new Set<ProfileStatus>(["online", "in-game", "offline"]);
+
+function resolveProfileStatus(rawStatus: unknown, isBanned: boolean): ProfileStatus {
+    if (isBanned) return "offline";
+    if (typeof rawStatus === "string" && VALID_PROFILE_STATUSES.has(rawStatus as ProfileStatus)) {
+        return rawStatus as ProfileStatus;
+    }
+    return "online";
+}
 
 interface UseProfileIdentityArgs {
     userId: string;
@@ -32,6 +43,7 @@ export function useProfileIdentity({ userId, isOwnProfile, currentAuthor, remote
         const isBanned = (remoteProfile as Record<string, unknown> | null)?.isBanned === true || remoteProfile?.status === "banned";
         const banReason = (remoteProfile as Record<string, unknown> | null)?.banReason as string | undefined;
         const archived = remoteProfile?.archived === true || remoteProfile?.status === "archived";
+        const resolvedStatus = resolveProfileStatus(remoteProfile?.status, isBanned);
 
         if (isOwnProfile) {
             return {
@@ -40,7 +52,7 @@ export function useProfileIdentity({ userId, isOwnProfile, currentAuthor, remote
                     ? `@${remoteProfile.username}`
                     : `@${currentAuthor}`,
                 bio: resolvedBio,
-                status: isBanned ? "offline" : "online",
+                status: resolvedStatus,
                 rank: remoteProfile?.rank ?? null,
                 avatarUrl: resolvedAvatarUrl,
                 coverUrl: resolvedCoverUrl,
@@ -51,12 +63,12 @@ export function useProfileIdentity({ userId, isOwnProfile, currentAuthor, remote
             };
         }
         return {
-            name: remoteProfile?.name || remoteProfile?.username || userId?.replace(/^@/, "") || "Gamer",
+            name: remoteProfile?.name || remoteProfile?.username || userId?.replace(/^@/, "") || translate("profile.defaultGamerName"),
             username: remoteProfile?.username
                 ? `@${remoteProfile.username}`
                 : (userId?.startsWith("@") ? userId : `@${userId || "gamer"}`),
             bio: resolvedBio,
-            status: isBanned ? "offline" : "online",
+            status: resolvedStatus,
             avatarUrl: resolvedAvatarUrl,
             coverUrl: resolvedCoverUrl,
             createdAt: remoteProfile?.createdAt,

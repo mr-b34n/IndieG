@@ -1,6 +1,7 @@
 import { useRef, useState, type ReactNode } from "react";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faFile, faImage, faPaperclip, faXmark } from "@fortawesome/free-solid-svg-icons";
+import { AppIcon as FontAwesomeIcon } from "@/shared/components/ui/Icon";
+import { File as faFile, Image as faImage, Paperclip as faPaperclip, X as faXmark } from "@phosphor-icons/react";
+import { useTranslation } from "@/shared/hooks/useTranslate";
 import { createAttachmentFromFile, revokeAttachmentUrl, type EditableAttachment } from "../helpers/postAttachments";
 import { FILE_ACCEPT, formatFileSize, IMAGE_ACCEPT, MAX_ATTACHMENT_SIZE, MAX_FILES, MAX_IMAGES, validateAttachment } from "../helpers/postAttachmentLimits";
 
@@ -9,6 +10,7 @@ interface AttachmentPickerProps {
     onChange: (attachments: EditableAttachment[]) => void;
     showToolbar?: boolean;
     compactToolbar?: boolean;
+    allowFiles?: boolean;
     toolbarTrailing?: ReactNode;
     className?: string;
 }
@@ -18,9 +20,11 @@ export function AttachmentPicker({
     onChange,
     showToolbar = true,
     compactToolbar = false,
+    allowFiles = true,
     toolbarTrailing,
     className = "",
 }: AttachmentPickerProps) {
+    const { t } = useTranslation();
     const [error, setError] = useState<string | null>(null);
     const imageInputRef = useRef<HTMLInputElement>(null);
     const fileInputRef = useRef<HTMLInputElement>(null);
@@ -44,8 +48,8 @@ export function AttachmentPicker({
         if (remaining <= 0) {
             setError(
                 kind === "image"
-                    ? `You can attach up to ${MAX_IMAGES} images.`
-                    : `You can attach up to ${MAX_FILES} files.`
+                    ? t("post.attachment.maxImages", { max: MAX_IMAGES })
+                    : t("post.attachment.maxFiles", { max: MAX_FILES })
             );
             return;
         }
@@ -57,8 +61,8 @@ export function AttachmentPicker({
             if (added >= remaining) {
                 setError(
                     kind === "image"
-                        ? `Only ${MAX_IMAGES} images allowed.`
-                        : `Only ${MAX_FILES} files allowed.`
+                        ? t("post.attachment.onlyImagesAllowed", { max: MAX_IMAGES })
+                        : t("post.attachment.onlyFilesAllowed", { max: MAX_FILES })
                 );
                 break;
             }
@@ -132,7 +136,7 @@ export function AttachmentPicker({
                                         type="button"
                                         onClick={() => removeAttachment(img.id)}
                                         className="absolute -top-1.5 -right-1.5 w-5 h-5 flex items-center justify-center rounded-full bg-surface border border-border text-text-muted hover:text-accent-500 hover:border-accent-500/50 shadow-sm"
-                                        title="Remove image"
+                                        title={t("post.removeImage")}
                                     >
                                         <FontAwesomeIcon icon={faXmark} className="text-[10px]" />
                                     </button>
@@ -157,7 +161,7 @@ export function AttachmentPicker({
                                         type="button"
                                         onClick={() => removeAttachment(file.id)}
                                         className="w-6 h-6 flex items-center justify-center rounded-full text-text-faint hover:text-accent-500 hover:bg-surface transition-colors shrink-0"
-                                        title="Remove file"
+                                        title={t("post.attachment.removeFile")}
                                     >
                                         <FontAwesomeIcon icon={faXmark} className="text-[10px]" />
                                     </button>
@@ -188,24 +192,30 @@ export function AttachmentPicker({
                                 onClick={() => imageInputRef.current?.click()}
                                 disabled={imageCount >= MAX_IMAGES || !showToolbar}
                                 tabIndex={showToolbar ? 0 : -1}
-                                title={`Add image (max ${MAX_IMAGES}, ${formatFileSize(MAX_ATTACHMENT_SIZE)} each)`}
+                                title={t("post.attachment.addImageTitle", { max: MAX_IMAGES, size: formatFileSize(MAX_ATTACHMENT_SIZE) })}
                                 className="w-8 h-8 flex items-center justify-center rounded-full text-text-muted hover:bg-surface-hover hover:text-primary transition-colors duration-150 disabled:opacity-40 disabled:cursor-not-allowed"
                             >
                                 <FontAwesomeIcon icon={faImage} className="text-[15px]" />
                             </button>
-                            <button
-                                type="button"
-                                onClick={() => fileInputRef.current?.click()}
-                                disabled={fileCount >= MAX_FILES || !showToolbar}
-                                tabIndex={showToolbar ? 0 : -1}
-                                title={`Add file (max ${MAX_FILES}, ${formatFileSize(MAX_ATTACHMENT_SIZE)} each)`}
-                                className="w-8 h-8 flex items-center justify-center rounded-full text-text-muted hover:bg-surface-hover hover:text-primary transition-colors duration-150 disabled:opacity-40 disabled:cursor-not-allowed"
-                            >
-                                <FontAwesomeIcon icon={faPaperclip} className="text-[15px]" />
-                            </button>
+                            {allowFiles && (
+                                <button
+                                    type="button"
+                                    onClick={() => fileInputRef.current?.click()}
+                                    disabled={fileCount >= MAX_FILES || !showToolbar}
+                                    tabIndex={showToolbar ? 0 : -1}
+                                    title={t("post.attachment.addFileTitle", { max: MAX_FILES, size: formatFileSize(MAX_ATTACHMENT_SIZE) })}
+                                    className="w-8 h-8 flex items-center justify-center rounded-full text-text-muted hover:bg-surface-hover hover:text-primary transition-colors duration-150 disabled:opacity-40 disabled:cursor-not-allowed"
+                                >
+                                    <FontAwesomeIcon icon={faPaperclip} className="text-[15px]" />
+                                </button>
+                            )}
                             {!compactToolbar && (
                                 <span className="text-[10px] text-text-faint ml-1 truncate">
-                                    Max {formatFileSize(MAX_ATTACHMENT_SIZE)} · {MAX_IMAGES} imgs · {MAX_FILES} files
+                                    {t("post.attachment.limitsHint", {
+                                        size: formatFileSize(MAX_ATTACHMENT_SIZE),
+                                        maxImages: MAX_IMAGES,
+                                        maxFiles: MAX_FILES,
+                                    })}
                                 </span>
                             )}
                         </div>
@@ -228,13 +238,14 @@ export function AttachmentToolbarButtons({
     canAddImage: boolean;
     canAddFile: boolean;
 }) {
+    const { t } = useTranslation();
     return (
         <div className="flex flex-row items-center gap-1">
             <button
                 type="button"
                 onClick={onOpenImage}
                 disabled={!canAddImage}
-                title={`Add image (max ${MAX_IMAGES}, ${formatFileSize(MAX_ATTACHMENT_SIZE)} each)`}
+                title={t("post.attachment.addImageTitle", { max: MAX_IMAGES, size: formatFileSize(MAX_ATTACHMENT_SIZE) })}
                 className="w-8 h-8 flex items-center justify-center rounded-full text-text-muted hover:bg-surface-hover hover:text-primary transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
             >
                 <FontAwesomeIcon icon={faImage} className="text-[15px]" />
@@ -243,7 +254,7 @@ export function AttachmentToolbarButtons({
                 type="button"
                 onClick={onOpenFile}
                 disabled={!canAddFile}
-                title={`Add file (max ${MAX_FILES}, ${formatFileSize(MAX_ATTACHMENT_SIZE)} each)`}
+                title={t("post.attachment.addFileTitle", { max: MAX_FILES, size: formatFileSize(MAX_ATTACHMENT_SIZE) })}
                 className="w-8 h-8 flex items-center justify-center rounded-full text-text-muted hover:bg-surface-hover hover:text-primary transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
             >
                 <FontAwesomeIcon icon={faPaperclip} className="text-[15px]" />

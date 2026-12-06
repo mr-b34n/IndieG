@@ -27,7 +27,10 @@ export interface CommunityData {
     gameName?: string;
     gameId?: string;
     tags: string[];
+    tag?: string;
+    privacy?: string;
     joined: boolean;
+    isJoined?: boolean;
     featured?: boolean;
     isLocked?: boolean;
     autoApprovePosts?: boolean;
@@ -36,7 +39,7 @@ export interface CommunityData {
     owner?: string;
     admins?: string[];
     mods?: string[];
-    rules?: string[];
+    rules?: string | Array<{ id?: string; num?: string; title?: string; text?: string; description?: string } | string>;
     memberList?: CommunityMember[];
 }
 
@@ -50,8 +53,8 @@ export interface CommunitiesState {
     fetchCommunities: (params?: GetCommunitiesParams) => Promise<void>;
     syncJoinedCommunities: (items: unknown) => void;
     mergeCommunities: (items: unknown, isJoinedList?: boolean) => void;
-    toggleJoin: (id: string | number) => void;
-    toggleJoinCommunity: (id: string | number) => void;
+    toggleJoin: (id: string | number) => Promise<boolean>;
+    toggleJoinCommunity: (id: string | number) => Promise<boolean>;
     getCommunityById: (id: string | number) => CommunityData | undefined;
     addCommunity: (community: CommunityData) => void;
     createCommunity?: (dto: { name: string; category?: string; description?: string; logo?: string; backdrop?: string; tags?: string[] }) => Promise<CommunityData | null>;

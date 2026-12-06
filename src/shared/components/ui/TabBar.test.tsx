@@ -1,0 +1,97 @@
+import { describe, expect, it, vi } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+import { TabBar, type TabBarItem } from "./TabBar";
+import { getNextTabIndex } from "./tabBarUtils";
+
+type SampleTab = "all" | "unread" | "online";
+
+const sampleItems: TabBarItem<SampleTab>[] = [
+    { id: "all", label: "All" },
+    { id: "unread", label: "Unread", badgeDot: true },
+    { id: "online", label: "Online" },
+];
+
+describe("TabBar", () => {
+    it("renders accessible tablist, borderless tray, bold white active tab, and muted inactive text", () => {
+        const html = renderToStaticMarkup(
+            <TabBar
+                items={sampleItems}
+                value="all"
+                onChange={vi.fn()}
+                ariaLabel="Filter conversations"
+                variant="pill"
+            />
+        );
+
+        expect(html).toContain('role="tablist"');
+        expect(html).toContain('aria-label="Filter conversations"');
+        expect(html).toContain('role="tab"');
+        expect(html).toContain('aria-selected="true"');
+        expect(html).toContain('aria-selected="false"');
+        expect(html).toContain('tabindex="0"');
+        expect(html).toContain('tabindex="-1"');
+
+        expect(html).toContain("bg-surface-inner");
+        expect(html).toContain("font-bold");
+        expect(html).toContain("bg-brand-600 dark:bg-brand-700 text-white");
+        expect(html).toContain("text-text-muted");
+        expect(html).toContain("rounded-full");
+        expect(html).not.toContain("border-border");
+        expect(html).not.toContain("ring-1");
+
+        // Inactive badgeDot uses bg-primary
+        expect(html).toContain("bg-primary");
+    });
+
+    it("renders active badgeDot in white so it remains visible on the blue active tab", () => {
+        const html = renderToStaticMarkup(
+            <TabBar
+                items={sampleItems}
+                value="unread"
+                onChange={vi.fn()}
+                variant="pill"
+                layout="equal"
+            />
+        );
+
+        expect(html).toContain("grid-flow-col auto-cols-fr");
+        expect(html).toContain("bg-white");
+    });
+
+    it("supports segmented variant and wrap layout", () => {
+        const html = renderToStaticMarkup(
+            <TabBar
+                items={sampleItems}
+                value="online"
+                onChange={vi.fn()}
+                variant="segmented"
+                layout="wrap"
+                size="md"
+            />
+        );
+
+        expect(html).toContain("rounded-xl");
+        expect(html).toContain("rounded-lg");
+        expect(html).toContain("flex-wrap");
+        expect(html).toContain("text-text-muted");
+    });
+});
+
+describe("getNextTabIndex", () => {
+    const items: TabBarItem<string>[] = [
+        { id: "a", label: "A" },
+        { id: "b", label: "B", disabled: true },
+        { id: "c", label: "C" },
+        { id: "d", label: "D" },
+    ];
+
+    it("moves across enabled tabs with ArrowRight/ArrowLeft/Home/End and wraps", () => {
+        expect(getNextTabIndex("ArrowRight", 0, items)).toBe(2);
+        expect(getNextTabIndex("ArrowRight", 3, items)).toBe(0);
+        expect(getNextTabIndex("ArrowLeft", 2, items)).toBe(0);
+        expect(getNextTabIndex("ArrowLeft", 0, items)).toBe(3);
+        expect(getNextTabIndex("Home", 3, items)).toBe(0);
+        expect(getNextTabIndex("End", 0, items)).toBe(3);
+        expect(getNextTabIndex("Enter", 0, items)).toBeNull();
+    });
+});

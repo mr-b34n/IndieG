@@ -1,6 +1,6 @@
 import React, { useEffect } from "react";
-import { X } from "lucide-react";
-import { useThemeStore } from "@/shared/store/useThemeStore";
+import { X } from "@phosphor-icons/react";
+import { useTranslation } from "@/shared/hooks/useTranslate";
 import { LEGAL_DOCS, type LegalDocType } from "@/shared/constants/legal";
 
 export interface LegalModalProps {
@@ -14,8 +14,7 @@ export const LegalModal: React.FC<LegalModalProps> = ({
     onClose,
     docType = "terms",
 }) => {
-    const language = useThemeStore((state) => state.language);
-    const isVi = language === "vi";
+    const { t, language } = useTranslation();
 
     useEffect(() => {
         const handleKeyDown = (e: KeyboardEvent) => {
@@ -29,7 +28,7 @@ export const LegalModal: React.FC<LegalModalProps> = ({
 
     if (!isOpen) return null;
 
-    const docs = LEGAL_DOCS[isVi ? "vi" : "en"];
+    const docs = LEGAL_DOCS[language === "vi" ? "vi" : "en"];
     const doc = docs[docType];
 
     return (
@@ -52,7 +51,7 @@ export const LegalModal: React.FC<LegalModalProps> = ({
                     <button
                         type="button"
                         onClick={onClose}
-                        aria-label={isVi ? "Đóng" : "Close"}
+                        aria-label={t("common.close")}
                         className="w-8 h-8 rounded-full flex items-center justify-center text-text-muted hover:text-text hover:bg-surface-hover transition-colors cursor-pointer"
                     >
                         <X className="w-4 h-4" />

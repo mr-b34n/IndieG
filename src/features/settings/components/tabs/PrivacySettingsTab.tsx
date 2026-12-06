@@ -1,28 +1,35 @@
+import { useState } from 'react';
 import {
     Globe,
     Users,
     Lock,
     Eye,
-    CheckCircle2,
-    UserX,
+    CheckCircle as CheckCircle2,
+    UserMinus as UserX,
     UserCheck,
-} from 'lucide-react';
+    Chat as MessageSquare,
+    At as AtSign,
+    CircleNotch as Loader2,
+} from '@phosphor-icons/react';
 import { useTranslation } from '@/shared/hooks/useTranslate';
 import { Switch } from '@/shared/components/ui/switch';
 import { Button } from '@/shared/components/ui/button';
+import { UserAvatar } from '@/shared/components/ui/UserAvatar';
 import { cn } from '@/shared/utils/cn';
 import type { BlockedUser } from '../../types';
 
 interface PrivacySettings {
     profileVisibility: "public" | "friends" | "private";
     onlineStatus: boolean;
-    gameLibraryVisibility: "public" | "friends" | "private";
+    allowMessages?: boolean;
+    allowMentions?: boolean;
 }
 
 interface PrivacySettingsTabProps {
     privacy: PrivacySettings;
     onUpdatePrivacy: (privacy: PrivacySettings) => void;
     blockedUsers: BlockedUser[];
+    unblockingUserId?: string | null;
     onUnblockUser: (userId: string) => void;
 }
 
@@ -30,9 +37,11 @@ export function PrivacySettingsTab({
     privacy,
     onUpdatePrivacy,
     blockedUsers,
+    unblockingUserId,
     onUnblockUser,
 }: PrivacySettingsTabProps) {
     const { t } = useTranslation();
+    const [confirmingUnblockId, setConfirmingUnblockId] = useState<string | null>(null);
 
     const visibilityOptions = [
         {
@@ -80,12 +89,15 @@ export function PrivacySettingsTab({
                             <button
                                 key={opt.id}
                                 type="button"
-                                onClick={() =>
-                                    onUpdatePrivacy({
-                                        ...privacy,
-                                        profileVisibility: opt.id,
-                                    })
-                                }
+                                aria-pressed={isSelected}
+                                onClick={() => {
+                                    if (!isSelected) {
+                                        onUpdatePrivacy({
+                                            ...privacy,
+                                            profileVisibility: opt.id,
+                                        });
+                                    }
+                                }}
                                 className={cn(
                                     "p-4 rounded-2xl text-left transition-all duration-200 cursor-pointer flex flex-col justify-between gap-3.5 relative select-none group",
                                     isSelected
@@ -163,6 +175,57 @@ export function PrivacySettingsTab({
                 />
             </div>
 
+            {/* Direct Messages & Mentions Permissions */}
+            <div className="space-y-3.5">
+                <div className="p-4 sm:p-5 rounded-2xl bg-surface-inner shadow-sm flex items-start sm:items-center justify-between gap-4">
+                    <div className="flex items-start gap-3.5 min-w-0">
+                        <div className="size-9 rounded-xl bg-purple-500/15 text-purple-400 flex items-center justify-center shrink-0 mt-0.5 shadow-xs">
+                            <MessageSquare className="size-4.5" />
+                        </div>
+                        <div className="min-w-0 space-y-1">
+                            <span className="text-xs font-bold text-text block">
+                                {t('settings.privacy.allowMessages', { defaultValue: 'Cho phép nhận tin nhắn trực tiếp' })}
+                            </span>
+                            <p className="text-[11px] text-text-muted leading-relaxed">
+                                {t('settings.privacy.allowMessagesDesc', { defaultValue: 'Cho phép các thành viên khác gửi tin nhắn riêng cho bạn' })}
+                            </p>
+                        </div>
+                    </div>
+
+                    <Switch
+                        checked={privacy.allowMessages ?? true}
+                        onCheckedChange={(checked) =>
+                            onUpdatePrivacy({ ...privacy, allowMessages: checked })
+                        }
+                        aria-label={t('settings.privacy.allowMessages', { defaultValue: 'Cho phép nhận tin nhắn trực tiếp' })}
+                    />
+                </div>
+
+                <div className="p-4 sm:p-5 rounded-2xl bg-surface-inner shadow-sm flex items-start sm:items-center justify-between gap-4">
+                    <div className="flex items-start gap-3.5 min-w-0">
+                        <div className="size-9 rounded-xl bg-cyan-500/15 text-cyan-400 flex items-center justify-center shrink-0 mt-0.5 shadow-xs">
+                            <AtSign className="size-4.5" />
+                        </div>
+                        <div className="min-w-0 space-y-1">
+                            <span className="text-xs font-bold text-text block">
+                                {t('settings.privacy.allowMentions', { defaultValue: 'Cho phép nhắc tên (@Mentions)' })}
+                            </span>
+                            <p className="text-[11px] text-text-muted leading-relaxed">
+                                {t('settings.privacy.allowMentionsDesc', { defaultValue: 'Cho phép người khác gắn thẻ tài khoản của bạn trong bài viết và thảo luận' })}
+                            </p>
+                        </div>
+                    </div>
+
+                    <Switch
+                        checked={privacy.allowMentions ?? true}
+                        onCheckedChange={(checked) =>
+                            onUpdatePrivacy({ ...privacy, allowMentions: checked })
+                        }
+                        aria-label={t('settings.privacy.allowMentions', { defaultValue: 'Cho phép nhắc tên (@Mentions)' })}
+                    />
+                </div>
+            </div>
+
             {/* Blocked Users Section - Seamlessly integrated at the footer of Privacy */}
             <div className="p-5 sm:p-6 rounded-2xl bg-surface-inner space-y-4 shadow-sm">
                 <div className="flex items-center justify-between flex-wrap gap-2">
@@ -191,10 +254,11 @@ export function PrivacySettingsTab({
                                 className="p-3.5 rounded-xl bg-surface hover:bg-surface-hover flex items-center justify-between gap-3 shadow-xs transition-colors"
                             >
                                 <div className="flex items-center gap-3.5 min-w-0">
-                                    <img
+                                    <UserAvatar
                                         src={user.avatar}
-                                        alt={user.name}
-                                        className="size-10 rounded-full object-cover shrink-0 shadow-xs"
+                                        name={user.name || user.username}
+                                        className="size-10 shadow-xs"
+                                        textClassName="text-sm"
                                     />
                                     <div className="min-w-0">
                                         <div className="font-bold text-xs text-text truncate">
@@ -208,15 +272,54 @@ export function PrivacySettingsTab({
                                     </div>
                                 </div>
 
-                                <Button
-                                    variant="secondary"
-                                    size="xs"
-                                    onClick={() => onUnblockUser(user.id)}
-                                    className="bg-surface-inner hover:bg-emerald-500 hover:text-slate-950 text-emerald-400 font-bold transition-colors"
-                                >
-                                    <UserCheck className="size-3.5" />
-                                    <span>{t('settings.blocked.unblock', { defaultValue: 'Bỏ chặn' })}</span>
-                                </Button>
+                                {confirmingUnblockId === user.id ? (
+                                    <div className="flex items-center gap-1.5 shrink-0">
+                                        <Button
+                                            type="button"
+                                            variant="secondary"
+                                            size="xs"
+                                            disabled={unblockingUserId === user.id}
+                                            onClick={() => setConfirmingUnblockId(null)}
+                                            className="bg-surface-inner hover:bg-surface-hover text-text-muted font-semibold"
+                                        >
+                                            {t('common.cancel', { defaultValue: 'Hủy' })}
+                                        </Button>
+                                        <Button
+                                            type="button"
+                                            variant="secondary"
+                                            size="xs"
+                                            disabled={unblockingUserId === user.id}
+                                            onClick={() => {
+                                                setConfirmingUnblockId(null);
+                                                onUnblockUser(user.id);
+                                            }}
+                                            className="bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold transition-colors"
+                                        >
+                                            {unblockingUserId === user.id ? (
+                                                <Loader2 className="size-3.5 animate-spin" />
+                                            ) : (
+                                                <UserCheck className="size-3.5" />
+                                            )}
+                                            <span>{t('common.confirm', { defaultValue: 'Xác nhận' })}</span>
+                                        </Button>
+                                    </div>
+                                ) : (
+                                    <Button
+                                        type="button"
+                                        variant="secondary"
+                                        size="xs"
+                                        disabled={Boolean(unblockingUserId)}
+                                        onClick={() => setConfirmingUnblockId(user.id)}
+                                        className="bg-surface-inner hover:bg-emerald-500 hover:text-slate-950 text-emerald-400 font-bold transition-colors shrink-0"
+                                    >
+                                        {unblockingUserId === user.id ? (
+                                            <Loader2 className="size-3.5 animate-spin" />
+                                        ) : (
+                                            <UserCheck className="size-3.5" />
+                                        )}
+                                        <span>{t('settings.blocked.unblock', { defaultValue: 'Bỏ chặn' })}</span>
+                                    </Button>
+                                )}
                             </div>
                         ))}
                     </div>

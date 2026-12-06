@@ -6,6 +6,7 @@ export interface AuthUser {
     avatar_url?: string;
     avatar?: string;
     avatarUrl?: string;
+    bio?: string | Record<string, unknown> | unknown[];
     user_metadata?: Record<string, unknown>;
     isVerified?: boolean;
     createdAt?: string;
@@ -36,7 +37,6 @@ export interface AuthState {
     openVerifyModal: (customMessage?: string) => void;
     closeVerifyModal: () => void;
     requireVerifiedEmail: (actionName?: string | { vi: string; en: string }, onSuccess?: () => void) => boolean;
-    toggleVerifyEmailStatus: () => void;
 }
 
 export interface ValidationRule {

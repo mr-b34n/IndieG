@@ -1,3 +1,5 @@
+import { translate } from "@/shared/hooks/useTranslate";
+
 export const MAX_ATTACHMENT_SIZE = 5 * 1024 * 1024; // 5 MB
 export const MAX_IMAGES = 4;
 export const MAX_FILES = 3;
@@ -17,15 +19,18 @@ export function formatFileSize(bytes: number): string {
 
 export function validateAttachment(file: File, kind: "image" | "file"): string | null {
     if (file.size > MAX_ATTACHMENT_SIZE) {
-        return `"${file.name}" exceeds the 5 MB limit (${formatFileSize(file.size)}).`;
+        return translate("post.attachment.exceedsSize", {
+            name: file.name,
+            size: formatFileSize(file.size),
+        });
     }
 
     if (kind === "image") {
         if (!ALLOWED_IMAGE_TYPES.has(file.type)) {
-            return `"${file.name}" is not a supported image. Use JPG, PNG, GIF, or WEBP.`;
+            return translate("post.attachment.unsupportedImage", { name: file.name });
         }
     } else if (file.type.startsWith("image/")) {
-        return `"${file.name}" is an image — use the image button instead.`;
+        return translate("post.attachment.isImageUseButton", { name: file.name });
     }
 
     return null;
