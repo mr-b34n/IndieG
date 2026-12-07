@@ -75,7 +75,7 @@ export function TabBar<T extends string>({
             aria-label={ariaLabel}
             className={cn(
                 "select-none",
-                elevated ? "bg-surface-inner/95 backdrop-blur-md shadow-md" : "bg-surface-inner",
+                elevated ? "bg-surface-hover/95 backdrop-blur-md shadow-md" : "bg-surface-hover",
                 CONTAINER_VARIANT_CLASSES[variant],
                 LAYOUT_CLASSES[layout],
                 className
@@ -107,7 +107,7 @@ export function TabBar<T extends string>({
                             SIZE_CLASSES[size],
                             isActive
                                 ? "bg-brand-600 dark:bg-brand-700 text-white shadow-xs"
-                                : "text-text-muted hover:text-text hover:bg-surface-hover/70",
+                                : "text-text-muted hover:text-text hover:bg-surface/60",
                             tabClassName
                         )}
                     >

@@ -437,7 +437,7 @@ export const LeftBar = () => {
                         {t("common.cookiePolicy", { defaultValue: "Cookie Policy" })}
                     </button>
                 </div>
-                <div className="text-[10px] text-text-faint/60 mt-1 font-mono leading-tight">
+                <div className="text-[10px] text-text-faint dark:text-text-faint/60 mt-1 font-mono leading-tight">
                     © {new Date().getFullYear()} Ludon, Inc.
                 </div>
             </div>

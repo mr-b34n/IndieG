@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState, useCallback } from "react"
-import { Tray as Inbox, CircleNotch as Loader2, CheckCircle as CheckCircle2, Warning as AlertTriangle, X, Compass } from "@phosphor-icons/react"
+import { Tray as Inbox, CheckCircle as CheckCircle2, Warning as AlertTriangle, X, Compass } from "@phosphor-icons/react"
+import { ErrorState } from "@/shared/components/ui/ErrorState";
+import { Spinner } from "@/shared/components/ui/Spinner";
 import { useNavigate } from "@tanstack/react-router"
 import { useTranslation } from "@/shared/hooks/useTranslate"
 
@@ -280,22 +282,15 @@ export const FeedList = () => {
 
             {/* Error State Display */}
             {(isPostsQueryError || hasError) ? (
-                <div className="w-full flex flex-col items-center justify-center gap-3 p-8 bg-surface/90 border border-rose-500/30 rounded-2xl text-center">
-                    <AlertTriangle className="w-8 h-8 text-rose-500" />
-                    <p className="font-bold text-text text-sm">
-                        {t('feed.feedLoadError')}
-                    </p>
-                    <button
-                        type="button"
-                        onClick={() => {
-                            setHasError(false);
-                            void refetchPosts();
-                        }}
-                        className="px-4 py-2 rounded-xl bg-primary text-white text-xs font-bold hover:bg-primary-hover transition-all cursor-pointer"
-                    >
-                        {t('feed.retry')}
-                    </button>
-                </div>
+                <ErrorState
+                    variant="rose"
+                    message={t('feed.feedLoadError')}
+                    retryLabel={t('feed.retry')}
+                    onRetry={() => {
+                        setHasError(false);
+                        void refetchPosts();
+                    }}
+                />
             ) : (isPostsLoading && displayedPosts.length === 0) ? (
                 /* Facebook-style Skeleton Loading (approx 3 items) */
                 <FeedListSkeleton count={3} />
@@ -320,7 +315,7 @@ export const FeedList = () => {
                     <div ref={sentinelRef} className="w-full py-4 flex flex-col items-center justify-center gap-2">
                         {isFetchingNextPage && (
                             <div className="flex items-center gap-2 px-4 py-2 text-xs font-semibold text-primary animate-pulse">
-                                <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                                <Spinner size="sm" />
                                 <span>{t('feed.loadingMore')}</span>
                             </div>
                         )}
