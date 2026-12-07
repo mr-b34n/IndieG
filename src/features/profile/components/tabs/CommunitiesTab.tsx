@@ -1,7 +1,9 @@
 import { useState, useMemo } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { AppIcon } from "@/shared/components/ui/Icon";
-import { Users, MagnifyingGlass, X, Check } from "@phosphor-icons/react";
+import { EmptyState } from "@/shared/components/ui/EmptyState";
+import { SearchInput } from "@/shared/components/ui/SearchInput";
+import { Users, MagnifyingGlass, Check } from "@phosphor-icons/react";
 import type { CommunityReputation } from "../../types";
 import type { CommunityDto } from "@/shared/api/types";
 import { DEFAULT_BG } from "@/shared/constants/images";
@@ -76,28 +78,12 @@ export const CommunitiesTab = ({
         <div className="flex flex-col gap-4 w-full animate-fade-in">
             {/* Search Bar */}
             {displayItems.length > 0 && (
-                <div className="relative w-full sm:w-72">
-                    <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none">
-                        <AppIcon icon={MagnifyingGlass} className="text-text-faint text-xs" />
-                    </div>
-                    <input
-                        type="text"
-                        value={searchQuery}
-                        onChange={(e) => setSearchQuery(e.target.value)}
-                        placeholder={t("profile.searchCommunitiesPlaceholder")}
-                        className="w-full bg-surface rounded-xl pl-9 pr-8 py-2.5 text-xs text-text placeholder:text-text-faint focus:outline-none focus:ring-2 focus:ring-primary/40 transition-all"
-                    />
-                    {searchQuery && (
-                        <button
-                            type="button"
-                            onClick={() => setSearchQuery("")}
-                            aria-label={t("common.clear", { defaultValue: "Xóa" })}
-                            className="absolute inset-y-0 right-0 pr-3 flex items-center text-text-faint hover:text-text cursor-pointer"
-                        >
-                            <AppIcon icon={X} className="text-xs" />
-                        </button>
-                    )}
-                </div>
+                <SearchInput
+                    value={searchQuery}
+                    onChange={setSearchQuery}
+                    placeholder={t("profile.searchCommunitiesPlaceholder")}
+                    className="w-full sm:w-72 bg-surface"
+                />
             )}
 
             {isLoading ? (
@@ -113,25 +99,20 @@ export const CommunitiesTab = ({
                     ))}
                 </div>
             ) : displayItems.length === 0 ? (
-                <div className="w-full bg-surface rounded-2xl p-12 text-center flex flex-col items-center justify-center gap-3">
-                    <div className="w-14 h-14 rounded-2xl bg-surface-inner flex items-center justify-center text-text-faint text-2xl">
-                        <AppIcon icon={Users} />
-                    </div>
-                    <h4 className="text-base font-bold text-text">{t("profile.empty.communitiesTitle")}</h4>
-                    <p className="text-xs text-text-muted max-w-sm leading-relaxed">
-                        {t("profile.empty.communitiesDesc")}
-                    </p>
-                </div>
+                <EmptyState
+                    icon={<AppIcon icon={Users} />}
+                    iconClassName="bg-surface-inner text-text-faint"
+                    title={t("profile.empty.communitiesTitle")}
+                    description={t("profile.empty.communitiesDesc")}
+                />
             ) : filteredItems.length === 0 ? (
-                <div className="w-full bg-surface rounded-2xl p-10 text-center flex flex-col items-center justify-center gap-3">
-                    <div className="w-12 h-12 rounded-2xl bg-surface-inner flex items-center justify-center text-text-faint text-xl">
-                        <AppIcon icon={MagnifyingGlass} />
-                    </div>
-                    <h4 className="text-sm font-bold text-text">{t("profile.noCommunitiesMatchedTitle")}</h4>
-                    <p className="text-xs text-text-muted max-w-sm">
-                        {t("profile.noCommunitiesMatchedDesc", { query: searchQuery })}
-                    </p>
-                </div>
+                <EmptyState
+                    icon={<AppIcon icon={MagnifyingGlass} />}
+                    iconClassName="w-12 h-12 bg-surface-inner text-text-faint text-xl"
+                    title={t("profile.noCommunitiesMatchedTitle")}
+                    description={t("profile.noCommunitiesMatchedDesc", { query: searchQuery })}
+                    className="p-10"
+                />
             ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     {filteredItems.map((item) => (

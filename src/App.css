@@ -431,8 +431,8 @@
 
     --app-text: #111827;
     --app-text-muted: #4B5563;
-    --app-text-faint: #64748B;
-    --app-text-disabled: #CBD2D9;
+    --app-text-faint: #526071;
+    --app-text-disabled: #9AA5B1;
 
     --app-primary-soft: #E0EFFF;
     --app-primary-glow: rgba(22, 136, 232, 0.15);
@@ -461,8 +461,8 @@
     --color-divider-secondary: #EDF1F5;
     --color-text: #111827;
     --color-text-muted: #4B5563;
-    --color-text-faint: #64748B;
-    --color-text-disabled: #CBD2D9;
+    --color-text-faint: var(--app-text-faint);
+    --color-text-disabled: var(--app-text-disabled);
     --color-primary-soft: #E0EFFF;
     --color-primary-glow: rgba(22, 136, 232, 0.15);
 

@@ -31,7 +31,7 @@ describe("TabBar", () => {
         expect(html).toContain('tabindex="0"');
         expect(html).toContain('tabindex="-1"');
 
-        expect(html).toContain("bg-surface-inner");
+        expect(html).toContain("bg-surface-hover");
         expect(html).toContain("font-bold");
         expect(html).toContain("bg-brand-600 dark:bg-brand-700 text-white");
         expect(html).toContain("text-text-muted");

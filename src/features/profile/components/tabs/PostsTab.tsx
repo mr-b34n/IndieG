@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { AppIcon } from "@/shared/components/ui/Icon";
+import { EmptyState } from "@/shared/components/ui/EmptyState";
 import { ChatCircle } from "@phosphor-icons/react";
 import { Post, useFeedNavigationStore, type PostData } from "@/features/post";
 import type { TranslateFn } from "@/shared/hooks/useTranslate";
@@ -41,15 +42,11 @@ export const PostsTab = ({ posts, isLoading = false, t }: PostsTabProps) => {
 
     if (posts.length === 0) {
         return (
-            <div className="bg-surface rounded-2xl p-12 text-center flex flex-col items-center justify-center gap-3 animate-fade-in">
-                <div className="w-14 h-14 rounded-2xl bg-primary-soft text-primary flex items-center justify-center text-2xl">
-                    <AppIcon icon={ChatCircle} />
-                </div>
-                <h4 className="text-base font-bold text-text">{t("profile.emptyPosts")}</h4>
-                <p className="text-xs text-text-muted max-w-sm leading-relaxed">
-                    {t("profile.createFirstPost")}
-                </p>
-            </div>
+            <EmptyState
+                icon={<AppIcon icon={ChatCircle} />}
+                title={t("profile.emptyPosts")}
+                description={t("profile.createFirstPost")}
+            />
         );
     }
 
